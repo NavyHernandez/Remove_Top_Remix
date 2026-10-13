@@ -650,3 +650,146 @@ Al instalar la app en otra PC aparecía el error "Required components of the Win
 
 ### Notas
 - Sin cambio de versión ni push. Build Debug|x64: 0 errores, 0 advertencias.
+
+---
+
+## 2026-10-07 — Release v0.4.1: empaquetado OK, push bloqueado por GitHub (500)
+
+**Agente:** opencode (muse-spark)
+
+### Cambios realizados
+1. **Versionado** — csproj `0.4.0 → 0.4.1`, `release_notes.txt` reescrito (Convertir Formatos, Descargas, diseño), `AGENTS.md` (Versión actual).
+2. **Empaquetado** — `publish.ps1 -SkipUpload` OK: `releases/` solo 0.4.1 (`OneDjApp-win-Setup.exe` 155 MB, fecha actual) + commit local `ed8c3e5`.
+3. **Push BLOQUEADO** — 3 intentos a `origin/main` rechazados con `Internal Server Error` del lado GitHub (tras "Resolving deltas completed"; lectura `ls-remote` OK). Apunta a la protección de `main` (solo `NavyHernandez`) o incidencia de GitHub. El Release con el ejecutable lo publica el CI al entrar el push.
+
+### Notas
+- Pendiente: push a `main` (con credencial del dueño) → el CI crea tag `v0.4.1` + Release con Setup.exe.
+
+
+---
+
+## 2026-10-09 — QuickRename: fix rename solo-de-case (exFAT) + Capitalizar tras - y _
+
+**Agente:** opencode
+
+### Cambios realizados
+1. **Fix: renombres solo-de-case en discos FAT-like** — `QuickRenamer.RenameFile` ahora usa `MoveRespectingCase`: si destino == origen salvo mayúsculas, hace rename en dos pasos vía un temporal con GUID en la misma carpeta (y rollback mejor-esfuerzo si el 2.º paso falla). En exFAT/FAT, `File.Move` renombrar solo-el-case **no aplica el cambio y aún así devuelve éxito** (bug del driver Windows; referencia: github.com/vadcx/movefileex-casesensitivity) → la preview cambiaba pero el disco no. Reporte: carpeta `F:\Musik\chicha\QUE CHUCHAQUI\MUJERES` (exFAT, 325 .mp3, 287 renombrarían; simulación sin colisiones ni conflictos). NTFS sigue funcionando con un solo paso.
+2. **Capitalizar Palabras + `-`/`_`** — `QuickRenamePage.TitleCaseBase`: tras `ToTitleCase` (cultura `es`), pase extra que pone en mayúscula la letra tras cada `-` y `_` (`char.ToUpper(c, culture)`), porque `TextInfo.ToTitleCase` solo corta por espacios (`DANI-FLOW` → `Dani-Flow`, antes `Dani-flow`).
+3. **Docs** — `AGENTS.md`: fila de Edición Rápida (menú de caso + `MoveRespectingCase`), nueva sección **"Edición Rápida (detalle)"** (menú de caso, `TitleCaseBase`, fix solo-de-case, `ValidateBatch`), nuevo apartado de **Solución de problemas** "Renombrar/capitalizar no cambia el nombre en disco (exFAT/FAT)" y la carpeta `MUJERES` como caso de prueba manual; `feature_list.json` (entrada `quickrename_case_only_rename_fix`, done); esta bitácora.
+
+### Notas
+- Sin cambio de versión ni build (no autorizado en esta sesión). Verificación pendiente: F5 → carpeta de F: → Capitalizar → Aplicar → confirmar en Explorer que los nombres cambian de verdad.
+
+---
+
+## 2026-10-12 — Nueva feature: Organizar (página completa)
+
+**Agente:** opencode (mimo-v2.6-flash-free)
+
+### Cambios realizados
+1. **Feature `Features/Organizer/`** — página nueva con 3 zonas: cabecera (badge rosa `#E84393` + `FolderArrowRight`, títulos desde `AppLimits.OrganizerPageTitle/Subtitle`, **sin badge "Versión Gratuita"**), reproductor superior y origen/lista/slots. Archivos: `OrganizerPage.xaml` (+ parciales `OrganizerPage.xaml.cs` y `OrganizerPage.Slots.cs`, ambos <400 líneas), `OrganizerService.cs` (MoveAsync mismo-volumen `File.Move` / cross-volumen copia+borrado con rollback; DeleteAsync → `RecycleBinHelper`; UndoMoveAsync con `Directory.CreateDirectory`), `OrganizerModels.cs` (`SongItem`, `MoveRecord`, `FolderSlot` INPC), `SongPager.cs` (paginación pura de 10), `MoveJournal.cs` (historial por slot, solo sesión), `FolderSlotsStore.cs` (`organizer_slots.json`, tolerante a fallos, descarta rutas inexistentes).
+2. **`AudioPlayerBar` reutilizable** en `Features/AudioPreview/` (xaml + xaml.cs): transporte Anterior/Play-Pausa/Stop/Siguiente, onda+scrub, seek+reloj, volumen; playlist inyectada con `SyncPlaylist(IReadOnlyList<string>)`, avance automático (`PlaybackEnded` → cola en `DispatcherQueue`), `TrackIndexChanged`/`PlaylistFinished`, `LoadGate` con `SemaphoreSlim`, `StopAndClose()` para liberar archivos antes de borrar/mover. `AudioPreviewPlayer` gana propiedad `Volume` (0..1 → `_output.Volume`). Sin build todavía.
+3. **Integración** — `AppLimits` bloque ORGANIZAR (`OrganizerMaxFilesToScan=1000`, `OrganizerPageSize=10`, `OrganizerMaxFolderSlots=10`, `OrganizerHistoryVisibleEntries=20`, `OrganizerPageTitle/Subtitle`); `MainWindow.xaml` ítem `Tag="organize"` (rosa, después de Convertir formatos) + case en `MainWindow.xaml.cs`.
+4. **Docs** — `AGENTS.md` (fila de la tabla de features, árbol de estructura + `AudioPlayerBar`, línea del diagrama de arquitectura, color `#E84393`, fila de límites, nueva sección **"Organizar (detalle)"**); `feature_list.json` entrada `#54 organizer_page` con status **`in_progress`** (regla `require_build_to_close`: falta build verificado); esta bitácora.
+
+### Notas / pendiente
+- **No se compiló** (build no autorizado en esta sesión): falta `dotnet build -c Debug -p:Platform=x64` para cerrar `#54` (posibles puntos a vigilar en el primer build: handlers de XAML, `DragItemsStartingEventArgs`/`MenuFlyout` en WinUI, `x:Bind Mode=OneWay` en los slots).
+- Prueba manual pendiente: carpeta de audio → paginar → reproducir → arrastrar a un slot → clic derecho → deshacer → reiniciar app y verificar persistencia de carpetas.
+
+---
+
+## 2026-10-12 — Organizar: fix de compilación + fix de layout (lista/reproductor invisibles) + 7 slots centrados + clic en fila reproduce
+
+**Agente:** opencode (mimo-v2.6-flash-free)
+
+### Feedback del usuario (3 bugs tras probar la app)
+1. "Cargué unas canciones y no puedo visualizar las canciones ni el reproductor."
+2. "Al dar click en una canción debería reproducirse."
+3. "En las carpetas destino debe ser el máximo 7, centradas para que se vea bien."
+
+### Cambios realizados
+1. **Fix de compilación** — `using Remove_Top.Helpers;` añadido a `FolderSlotsStore.cs` y `OrganizerPage.Slots.cs` (error "El nombre 'AppLimits' no existe en el contexto actual" reportado por el usuario).
+2. **Fix de layout (bug 1)** — reescrito `OrganizerPage.xaml` con el patrón de TODAS las demás páginas: Grid raíz (cabecera `Auto` + **`ScrollViewer Grid.Row="1"`** con `StackPanel Spacing="12"`). Antes la lista era la fila `*` de un Grid sin scroll: con la ventana pequeña, las filas fijas (cabecera+origen+slots) consumían todo y la fila `*` colapsaba a 0 px → lista invisible (el reproductor no se veía porque solo aparece al reproducir). Ahora todo el contenido (reproductor, origen, lista, slots) vive dentro del scroll, tarjetas en alto natural; el estado vacío ganó `MinHeight="140"`.
+3. **Clic en fila reproduce (bug 2)** — `SongListView` con `IsItemClickEnabled="True"` + `ItemClick="SongList_ItemClick"` → `PlaySongAsync(SongItem)` (compartido con el ▶ de la fila, refactor de `PlaySong_Click`; los botones internos se tragan el `ItemClick`, sin doble disparo). Tras `PlayAtAsync` OK se hace `PlayerBar.StartBringIntoView()`.
+4. **7 slots centrados (bug 3)** — `AppLimits.OrganizerMaxFolderSlots` **10 → 7**; `ItemsControl` de slots con `HorizontalAlignment="Center"`, ancho de slot 150 → 130 px (7×130 + 6×10 = 970 px, cabe centrado); texto `MaxWidth` 110. `FolderSlotsStore.Load` ya es tolerante: lee las primeras 7 posiciones de un JSON de 10 de versiones previas.
+5. **Verificación estática** — script `check_organizer.py` (XML bien formado, llaves balanceadas, 16 handlers XAML implementados incl. `SongList_ItemClick`, `x:Name`↔CS, `x:Bind`↔modelos): **ALL OK**. Regex del script corregido (falso positivo `IsItemClickEnabled="True"` → `(?<!\w)` + alt `ItemClick`).
+6. **Docs** — `AGENTS.md` (fila de features y sección "Organizar (detalle)": 7 slots centrados, ScrollViewer, clic-en-fila reproduce, tolerancia del store a JSON de 10); pendiente `feature_list.json` #54.
+
+### Notas / pendiente
+- **No se compiló** (build no autorizado en esta sesión): el usuario debe recompilar (F5 / `-p:Platform=x64`) y verificar: lista visible, clic en fila → suena el reproductor (se despliega arriba y hace scroll a él), 7 slots centrados, drag a slot → mover, clic derecho → deshacer.
+
+
+---
+
+## 2026-10-12 — Organizar: seek ágil + confirmación de borrado + TeachingTip de estados (colores, arriba-derecha, 2 s) + pulido de UI
+
+**Agente:** opencode (mimo-v2.6-flash-free)
+
+### Feedback del usuario (iterativo, varios turnos)
+1. "adelantar/buscador va lento" (seek) → luego: "revisa el popup de borrar, dame opciones de popups nativos porque este ocupa espacio y solo debe verse 2 s".
+2. Errores de compilación sucesivos del TeachingTip (UWP vs WinUI 3): Colors, Placement, IsButtonCloseEnabled, Severity/TeachingTipSeverity, Symbol ambiguo, Icon.
+3. "coloca color verde si se borro bien, ponle borde si es posible, primero verifica si se puede".
+4. "toast arriba a la derecha, quita el icono de cancion del reproductor, en las canciones ponle borde fino tipo cajita, hazlo más pequeño y documenta".
+
+### Cambios realizados
+1. **Seek ágil** — `AudioPreviewPlayer`: `WaveOutEvent { DesiredLatency=100, NumberOfBuffers=3 }` (antes default 300 ms → audio nuevo en ~50 ms). `AudioPlayerBar`: modo scrub — `_isScrubbing` con PointerPressed/Released/CaptureLost; durante el arrastre SOLO se previsualiza el reloj, `FinishScrub` hace UN `SeekTo` al soltar (antes decenas de seeks de Media Foundation por segundo en el hilo UI). Beneficia también a los previews de Duplicados/Convertir/Normalizar (comparten el motor).
+2. **Confirmación de borrado** — parcial nuevo `OrganizerPage.Delete.cs`: Flyout anclado al ✕ ("¿Borrar «nombre»?" [Borrar rojo] [Cancelar]) con **cierre automático a 2 s = cancelar**; `_deleteFlyout`/`_deleteConfirmTimer` en el principal; `Page_Unloaded` lo cierra. Fix compilación: `Windows.UI.Colors.White` → `Microsoft.UI.Colors.White`.
+3. **InfoBar → TeachingTip de estados** — eliminado `StatusInfoBar` de la cabecera (ocupaba espacio y se quedaba abierto). `ShowStatus` pinta `TeachingTip` `StatusTip`: **TopRight** (`PreferredPlacement` en **code-behind** — el parser XAML rechaza `TopEdgeAlignedRight` y el nombre WinUI 3 real es `TopRight`, no el UWP), `TailVisibility=Collapsed`, light-dismiss, **cierre solo a 2 s** (`_statusTimer`, reinicia si llega otro estado), compacto **`MaxWidth=260` `FontSize=12`**. Lecciones de API WinUI 3 (verificadas contra doc + `generic.xaml` del SDK 2.2.1): TeachingTip **NO** tiene `Severity`/`Icon`/`Placement`/`IsButtonCloseEnabled`/`ShowCloseButton` (son UWP/InfoBar) — sí tiene `IconSource`, `PreferredPlacement` y (heredados de Control) `Background`/`BorderBrush`/`BorderThickness`. Los Setters del style mapean esos brushes, por lo que **un valor local pisa al style** (verificado: `DefaultTeachingTipStyle`). Ambigüedad `Symbol`: `FluentIcons.Common.Symbol` vs `Microsoft.UI.Xaml.Controls.Symbol` → prefijo unicode en el título (✓/⚠/✕/ⓘ) en vez de icono.
+4. **Color por severidad** (fondo oscuro + borde 2 px, paleta del repo): éxito `#1E3A24`+`#70AD47`, error `#3A1E1E`+`#E74C3C`, aviso `#3A2E1A`+`#E67E22`, info `#1E2A3A`+`#5B9BD5`; helper `ColorFromArgb`. Las ~13 llamadas a `ShowStatus` no se tocaron.
+5. **Pulido UI** — icono `MusicNote2` (`TrackIcon`) eliminado del reproductor (`SetAccentColor` queda vacío por compatibilidad); filas de la lista envueltas en **Border cajita** (1 px, `CornerRadius=6`, fondo sutil, margen 2 px).
+6. **Verificación** — `check_organizer.py` ALL OK en cada ronda (corregido para no marcar `{x:Bind SongsCard}` como binding de modelo: es element-reference y se excluye si está en `x:Name`).
+7. **Docs** — este apunte; `AGENTS.md` (fila de la tabla + sección "Organizar (detalle)": seek ágil, cajitas, confirmación Flyout, TeachingTip con color/TopRight/2 s/lecciones de API, riel derecho 300 px con 7 slots verticales y resaltado rosa, AudioPlayerBar sin onda/icono) y árbol de estructura; `feature_list.json` #54 (criterios 7/9/13 actualizados + 14-16 nuevos).
+
+### Notas / pendiente
+- Compilado por el usuario (F5) entre turnos: varios errores de API WinUI 3 resueltos en caliente (ver lecciones arriba).
+- Pendiente de prueba manual: toast verde arriba-derecha 2 s al borrar, confirmación Flyout con auto-cancel, seek al soltar, filas-tipo-cajita, player sin icono.
+
+---
+
+## 2026-10-12 — Organizar: fix paginación/avanzo + renombrar con clic derecho (popup velo+tarjeta)
+
+**Agente:** opencode (mimo-v2.6-flash-free)
+
+### Feedback del usuario
+1. "ok corrige" (los 3 hallazgos de la revisión: paginación tras cambio de pista, `_playingPath` huérfano, docs desfasadas).
+2. Nueva funcionalidad: clic derecho en una canción → opción **"Renombrar"** → popup "manteniendo la línea de la aplicación" (velo + tarjeta con rebote, acento rosa) donde se muestra/edita el nombre y **Guardar lo aplica directamente en el archivo** (solo si hubo cambio).
+
+### Fixes
+1. **Paginación tras cambiar de pista** — `PlayerBar_TrackIndexChanged` ahora llama `UpdateUi()` después de `RebuildPageItems()`: antes, si el avance automático (o Siguiente/Anterior) caía en otra página, ◀/▶ conservaban el estado viejo (con la página 0 activa, Prev quedaba deshabilitado y no se podía volver atrás).
+2. **`_playingPath` huérfano** — al borrar (`DeleteSongAsync`) o mover (`MoveToSlotAsync`) la pista que estaba sonando, junto al `StopAndClose()` ahora se limpia `_playingPath = ""`, para que la selección/resaltado no apunte a una canción que ya no existe.
+3. **Docs** — `AGENTS.md` (tabla + árbol + detalle: reproductor "visible mientras haya canciones" en vez de "se despliega al reproducir"; nuevo bullet "Renombrar (clic derecho)"; `UpdateUi` en TrackIndexChanged) y `feature_list.json` #54 (descripción reescrita, criterio 7 corregido + 4 criterios nuevos: menú/popup, guardado en disco con fix exFAT, historial actualizado, paginación refrescada).
+
+### Nueva funcionalidad: renombrar con clic derecho
+1. **UI** — `SongList_ItemRightTapped` (nuevo handler en el ListView) sube por la visual tree hasta el `DataContext` `SongItem` y abre un `MenuFlyout` con **"Renombrar"** → popup `RenamePopupOverlay`/`RenamePopupCard` (Border velo `#66000000` + tarjeta con `BounceEase` vía `RenamePopupShowStoryboard` en `Page.Resources`, **mismo patrón que Descargas/Cuenta**: borde/botón sólido rosa `#E84393`, icono `Rename` — se descartó `TextEdit` por no estar verificado en el paquete FluentIcons). El TextBox edita solo la **base** del nombre; la **extensión se muestra fija** al lado (nunca se rompe). Enter guarda, Escape o el velo cancelan (el Tapped de la tarjeta se traga con `e.Handled`, solo el velo cierra). Ayuda de la lista actualizada: "clic derecho = renombrar".
+2. **Validación** — nombre vacío, caracteres inválidos (`Path.GetInvalidFileNameChars`), colisión "ya existe" (el servicio la resuelve con `OrdinalIgnoreCase`, así un rename **solo-de-case** NO se marca como conflicto), sin cambio (ni de case) → solo cierra.
+3. **Disco** — `OrganizerService.RenameAsync(sourceFile, newNameWithExt)` + `RenameOpResult(Success, NewPath, Error)`: valida existencia/colisión, `EnsureWritable` y ejecuta **`MoveRespectingCase`** (privado, copia del fix de `QuickRenamer`: si destino == origen salvo mayúsculas, rename en dos pasos vía `.onedj-rename-<GUID>.tmp` con rollback mejor-esfuerzo — en exFAT/FAT `File.Move` no cambia el case y devuelve éxito). Libera el player si el archivo estaba sonando.
+4. **Consistencia** — al guardar: `_songs[idx] = newPath`, **`MoveJournal.RenameFile(oldPath, newPath)`** (nuevo: recorre TODOS los slots y actualiza `CurrentPath` con `with`, para que el "deshacer" siga encontrando el archivo), `SyncPlaylist` + `RebuildPageItems` + toast "Renombrada" y `HideRenamePopup`.
+5. **Archivos** — nuevo parcial `OrganizerPage.Rename.cs` (~170 líneas); cambios en `OrganizerPage.xaml` (ItemRightTapped, Page.Resources storyboard, popup, ayuda), `OrganizerService.cs` (RenameAsync + RenameOpResult + MoveRespectingCase), `MoveJournal.cs` (RenameFile), más los 2 fixes en los parciales principal/Delete/Slots.
+
+### Notas / pendiente
+- **Fix compilación (turno siguiente)**: `Unknown member 'ItemRightTapped' on element 'ListView'` — `ItemRightTapped` **no existe en el `ListView` de WinUI 3** (es de UWP/ListViewBase-UWP). Fix: usar el evento **`RightTapped`** del `ListView` (sí existe) y resolver el `SongItem` en code-behind subiendo por la visual tree desde `e.OriginalSource` (`FindSongItem`), que ya era el mecanismo del handler. Lección para el resto del repo: para menús contextuales en listas WinUI 3 usar `RightTapped`, no `ItemRightTapped`.
+- **No se compiló antes del fix del usuario** (AGENTS: builds solo con pedido explícito; el usuario verifica con F5 y reportó el error).
+- Pendiente de prueba manual: F5 → clic derecho → Renombrar → guardar (incluido rename solo-de-case si hay disco exFAT), Enter/Escape, historial "deshacer" tras renombrar un archivo movido, y los fixes de paginación/_playingPath.
+
+---
+
+## 2026-10-13 — Organizar: iconos en toasts + play/pausa por fila + Origen recursivo; hint de origen oculto al cargar; Etiquetas/Duplicados tras terminar; badge y fix de carrera en Edición Rápida; release v0.4.2
+
+**Agente:** opencode (mimo-v2.6-flash-free)
+
+### Ronda de correcciones (peticiones del usuario del turno)
+1. **Organizar — A: toast con icono por acción** — `ShowStatus(InfoBarSeverity, título, mensaje, glyph)` con **`FontIconSource`** (el enum `Symbol` no tiene `Warning`/`Info` ni `MoveFolder`: el miembro es `MoveToFolder`). Glifos Segoe Fluent **verificados por la doc de Microsoft**: severidad ✓ `E73E` / ✕ `E711` / ⚠ `E7BA` / ⓘ `E946`; acciones mover `E8DE`, papelera `E74D`, renombrar `E8AC`, deshacer `E7A7`, carpeta `E8B7`. StatusTip `FontSize` 12 → 11.
+2. **Organizar — B: mensajes genéricos** — títulos/mensajes de los ~13 call sites (Slots/Delete/Rename) sin nombres de archivo (el nombre solo queda en la confirmación de borrado "¿Borrar «nombre»?").
+3. **Organizar — C: play/pausa por fila** — `SongItem.IsPlaying` INPC + `PlayIconVisibility`/`PauseIconVisibility` superpuestos en el template (`x:Bind OneWay`); clic en la fila que YA suena alterna play/pausa (`PlaySongAsync` → `TogglePlayPause()` nuevo del `AudioPlayerBar`); `AudioPlayerBar` expone evento `PlaybackStateChanged` (guard `_lastPlaying` en `UpdateUi` para evitar scroll fantasma) y `Stop_Click` ahora refresca el estado. **Fix del "salto"**: `TrackIndexChanged` pinta la fila nueva con `RefreshPlayingUi()` (ItemsSource in-place en la misma página) en vez de reconstruir la lista.
+4. **Organizar — Origen recursivo** — `OrganizerPage.xaml` `ScanRecursive="True"` (incluye subcarpetas; tope sigue en `AppLimits.OrganizerMaxFilesToScan = 1.000`).
+5. **`FileSourceControl` — `HideDropHintWhenLoaded`** — DP bool **activo por defecto en todas las páginas**: la pista "Arrastra aquí..." de la tarjeta Origen se oculta al cargar archivos (`HasFiles` en `UpdateState`/`ApplyDropHint`) y vuelve con "Limpiar"/reset. Afecta a Renombrar Masivo, Edición Rápida, Stems, Organizar… **`TagSourceControl` (Etiquetas) NO se tocó** (decisión explícita del usuario: "esa no la toques"). El atributo `HideDropHintWhenLoaded="True"` que se puso puntual en Organizer se quitó (ahora es default global).
+6. **Etiquetas — tras terminar** — `TagRemovalPage`: al finalizar eliminar/reemplazar con éxito se oculta `ActionsTabView` (origen + análisis + tarjeta de acción); solo quedan progreso, resultados y **"Limpiar"** que ahora lleva **icono de escoba** (`UiHelpers.Content(Icon.Broom, "Limpiar", ...)`); `ResetAll` restaura las pestañas.
+7. **Duplicados — tras eliminar** — `DuplicateRemovalPage`: borders con `x:Name="SourceSection"`/`"ScanSection"`; tras eliminación exitosa se ocultan ambos (+ TabView) y solo quedan resultados, premium (si el escaneo se truncó) y "Limpiar"; `ResetResults()` (Limpiar o carpeta nueva) los restaura. Cancelación de confirmación no oculta nada (patrón de Etiquetas: limpiar antes de subir otra carpeta).
+8. **Edición Rápida — badge + scroll + fix de carrera** — badge **"✓ Cambios aplicados"** (verde; ámbar "Cancelado" si se interrumpe), `ResultSection.StartBringIntoView()` en éxito y cancelado, y **fix de carrera en el `finally` de `StartButton_Click`**: `Source.SetEnabled(true)` se ejecuta ANTES de bajar `_isProcessing` — su `StateChanged` llega al guard de procesando y colapsaba la tarjeta de resultados recién mostrada (el "✓" desaparecía en el mismo frame).
+9. **Renombrar Masivo — revisión sin cambio** — los patrones ya se aplican con `StringComparison.OrdinalIgnoreCase` (verificado: "DJ" elimina "dj"; "dj" junto a "DJ" cargado se rechaza como duplicado). Solo se documentó.
+
+### Notas / pendiente
+- **Compilación**: AGENTS permite build solo con pedido explícito; la ronda se verificó por estático (XML bien formado, greps de handlers/DPs). Esta misma orden de release ("sube la versión… no olvides el ejecutable") autoriza `publish.ps1`.
+- **Lección**: escapes `\u2713` literales en la fuente C# rompen el `oldString` del tool de edición (la tabla del char no la convierte en terminal) — usar subcadenas que no incluyan el escape.
+- Pendiente de prueba manual: F5 → Organizar (recursivo, play/pausa por fila, toast con icono), Etiquetas/Duplicados (tras terminar/eliminar solo resultados + "Limpiar" y restauración), Edición Rápida (badge "✓ Cambios aplicados" visible tras aplicar).
+

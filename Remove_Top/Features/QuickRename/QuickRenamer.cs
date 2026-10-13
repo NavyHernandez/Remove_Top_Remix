@@ -265,7 +265,7 @@ namespace Remove_Top.Features.QuickRename
             {
                 if (!EnsureWritable(filePath))
                     return Fail(item, "El archivo es de solo lectura y no se pudo desbloquear");
-                File.Move(filePath, newPath);
+                MoveRespectingCase(filePath, newPath);
             }
             catch (UnauthorizedAccessException)
             {
@@ -296,6 +296,49 @@ namespace Remove_Top.Features.QuickRename
                 Success = true,
                 Message = $"Renombrado → {newName}"
             };
+        }
+
+        /// <summary>
+        /// Renombra aplicando el cambio aunque SOLO sea de mayúsculas/minúsculas.
+        ///
+        /// En NTFS, File.Move sí cambia el case in-place; pero en sistemas
+        /// FAT-like (FAT16/FAT32/exFAT) MoveFile Silenciosamente NO renombra
+        /// cuando destino == origen salvo en el case, y aun así devuelve
+        /// éxito (bug conocido del driver: github.com/vadcx/movefileex-casesensitivity).
+        /// El workaround (igual que git/Godot) es rename en dos pasos vía un
+        /// nombre temporal único en la misma carpeta.
+        /// </summary>
+        private static void MoveRespectingCase(string filePath, string newPath)
+        {
+            bool caseOnly = string.Equals(filePath, newPath, StringComparison.OrdinalIgnoreCase)
+                && !string.Equals(filePath, newPath, StringComparison.Ordinal);
+
+            if (!caseOnly)
+            {
+                File.Move(filePath, newPath);
+                return;
+            }
+
+            var dir = Path.GetDirectoryName(filePath)!;
+            var tempPath = Path.Combine(dir, $".onedj-rename-{Guid.NewGuid():N}.tmp");
+
+            File.Move(filePath, tempPath);
+            try
+            {
+                File.Move(tempPath, newPath);
+            }
+            catch
+            {
+                // Rollback mejor-esfuerzo: si el segundo paso falla, se
+                // devuelve el archivo a su nombre original (si se puede).
+                try
+                {
+                    if (File.Exists(tempPath) && !File.Exists(filePath))
+                        File.Move(tempPath, filePath);
+                }
+                catch { /* el archivo queda como .tmp; el fallo real se propaga */ }
+                throw;
+            }
         }
 
         /// <summary>Crea un resultado de fallo reutilizado por validación y excepciones.</summary>

@@ -257,6 +257,8 @@ namespace Remove_Top.Features.DuplicateRemoval
             NoDuplicatesIcon.Visibility = Visibility.Collapsed;
             DeletionResultsSection.Visibility = Visibility.Collapsed;
             RestartButton.Visibility = Visibility.Collapsed;
+            SourceSection.Visibility = Visibility.Visible;
+            ScanSection.Visibility = Visibility.Visible;
             ScanStatusText.Text = "";
             UpdateTabHeaders();
         }
@@ -644,6 +646,12 @@ namespace Remove_Top.Features.DuplicateRemoval
                 // seleccionar (p. ej. "Posibles"), tras el borrado solo debe
                 // verse el resultado de lo que se eliminó.
                 ResultsSection.Visibility = Visibility.Collapsed;
+
+                // Como en Etiquetas: tras terminar la eliminación solo quedan
+                // los resultados y "Limpiar"; Origen y Escaneo se ocultan (el
+                // usuario pulsa Limpiar para cargar otra carpeta).
+                SourceSection.Visibility = Visibility.Collapsed;
+                ScanSection.Visibility = Visibility.Collapsed;
             }
             catch (OperationCanceledException)
             {

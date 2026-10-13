@@ -252,6 +252,32 @@ namespace Remove_Top.Helpers
             $"Versión gratuita: hasta {N0(ConverterMaxFilesToScan)} archivos por lote.";
 
         // ====================================================================
+        // ORGANIZAR (Features/Organizer)
+        // ====================================================================
+
+        /// <summary>
+        /// Máximo de canciones de la carpeta origen que carga el Organizador
+        /// (escaneo NO recursivo; FileSourceControl trunca con este tope).
+        /// </summary>
+        public const int OrganizerMaxFilesToScan = 1000;
+
+        /// <summary>Canciones por página de la lista (paginación ◀ ▶).</summary>
+        public const int OrganizerPageSize = 10;
+
+        /// <summary>Slots fijos de carpetas destino en la franja inferior.</summary>
+        public const int OrganizerMaxFolderSlots = 7;
+
+        /// <summary>Entradas máximas del historial de movimientos que muestra el menú de un slot.</summary>
+        public const int OrganizerHistoryVisibleEntries = 20;
+
+        /// <summary>Título del encabezado de la página de Organizar.</summary>
+        public const string OrganizerPageTitle = "Organizar";
+
+        /// <summary>Subtítulo (descripción) del encabezado de la página de Organizar.</summary>
+        public const string OrganizerPageSubtitle =
+            "Arrastra una carpeta para organizar tus canciones.";
+
+        // ====================================================================
         // TEXTOS DE LA UI (generados a partir de las constantes)
         // ====================================================================
 

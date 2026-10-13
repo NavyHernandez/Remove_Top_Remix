@@ -350,14 +350,25 @@ namespace Remove_Top.Features.QuickRename
 
         /// <summary>
         /// Primera letra de cada palabra en mayúscula (cultura es, respeta
-        /// ñ/tildes), extensión intacta.
+        /// ñ/tildes), extensión intacta. Además capitaliza la letra tras
+        /// cada '-' y '_', porque TextInfo.ToTitleCase solo corta por
+        /// espacios (p. ej. DANI-FLOW → Dani-Flow, no Dani-flow).
         /// </summary>
         private static string TitleCaseBase(string fileName)
         {
             var ext = Path.GetExtension(fileName);
             var baseName = Path.GetFileNameWithoutExtension(fileName);
             var culture = new System.Globalization.CultureInfo("es");
-            return culture.TextInfo.ToTitleCase(baseName.ToLower(culture)) + ext;
+            var titled = culture.TextInfo.ToTitleCase(baseName.ToLower(culture));
+
+            var chars = titled.ToCharArray();
+            for (int i = 1; i < chars.Length; i++)
+            {
+                if ((chars[i - 1] == '-' || chars[i - 1] == '_') && char.IsLower(chars[i]))
+                    chars[i] = char.ToUpper(chars[i], culture);
+            }
+
+            return new string(chars) + ext;
         }
 
         private void UpdateUI()
@@ -755,7 +766,7 @@ namespace Remove_Top.Features.QuickRename
                 var changed = results.Count(r => r.Success);
                 var failed = results.Where(r => !r.Success).ToArray();
 
-                CompleteText.Text = "\u2713 Completado";
+                CompleteText.Text = "\u2713 Cambios aplicados";
                 CompleteBadge.Background = new SolidColorBrush(Color.FromArgb(255, 0x70, 0xAD, 0x47)); // verde
                 CompleteBadge.Visibility = Visibility.Visible;
 
@@ -770,7 +781,7 @@ namespace Remove_Top.Features.QuickRename
                 // el scroll arriba: se aterriza en Limpiar (encima de Aplicar)
                 // encolado en baja prioridad, cuando el layout ya se asentó.
                 DispatcherQueue.TryEnqueue(DispatcherQueuePriority.Low,
-                    () => CleanButton.StartBringIntoView());
+                    () => ResultSection.StartBringIntoView());
             }
             catch (OperationCanceledException)
             {
@@ -782,12 +793,16 @@ namespace Remove_Top.Features.QuickRename
                 ShowResultSuccess([], 0);
                 ResultSection.Visibility = Visibility.Visible;
                 DispatcherQueue.TryEnqueue(DispatcherQueuePriority.Low,
-                    () => CleanButton.StartBringIntoView());
+                    () => ResultSection.StartBringIntoView());
             }
             finally
             {
-                _isProcessing = false;
+                // SetEnabled(true) se llama ANTES de bajar _isProcessing: su
+                // StateChanged llega al guard de "procesando" y NO colapsa la
+                // tarjeta de resultados (bug: el "✓ Cambios aplicados"
+                // desaparecía en el mismo frame al re-habilitar el origen).
                 Source.SetEnabled(true);
+                _isProcessing = false;
                 _cts?.Dispose();
                 _cts = null;
                 UpdateUI();

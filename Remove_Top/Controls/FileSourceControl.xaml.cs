@@ -50,6 +50,15 @@ namespace Remove_Top.Controls
             DependencyProperty.Register(nameof(ShowClearButton), typeof(bool), typeof(FileSourceControl),
                 new PropertyMetadata(true, OnShowClearButtonChanged));
 
+        /// <summary>
+        /// Oculta la pista de arrastre cuando hay archivos cargados. Por defecto
+        /// activo en todas las páginas (gana espacio vertical al cargar); se
+        /// puede desactivar por página si alguna necesitara el hint siempre.
+        /// </summary>
+        public static readonly DependencyProperty HideDropHintWhenLoadedProperty =
+            DependencyProperty.Register(nameof(HideDropHintWhenLoaded), typeof(bool), typeof(FileSourceControl),
+                new PropertyMetadata(true, OnHideDropHintWhenLoadedChanged));
+
         private List<string> _files = [];
         private bool _enabled = true;
         private bool _truncated;
@@ -134,6 +143,21 @@ namespace Remove_Top.Controls
         private static void OnShowClearButtonChanged(DependencyObject d, DependencyPropertyChangedEventArgs e)
         {
             if (d is FileSourceControl c) c.ApplyClearButton();
+        }
+
+        /// <summary>
+        /// Oculta la pista de arrastre cuando hay archivos cargados (activo por
+        /// defecto en todas las páginas). Con "Limpiar" vuelve a aparecer.
+        /// </summary>
+        public bool HideDropHintWhenLoaded
+        {
+            get => (bool)GetValue(HideDropHintWhenLoadedProperty);
+            set => SetValue(HideDropHintWhenLoadedProperty, value);
+        }
+
+        private static void OnHideDropHintWhenLoadedChanged(DependencyObject d, DependencyPropertyChangedEventArgs e)
+        {
+            if (d is FileSourceControl c) c.ApplyDropHint();
         }
 
         public FileSourceControl()
@@ -326,6 +350,7 @@ namespace Remove_Top.Controls
             ClearLoadedButton.Visibility = (loaded && ShowClearButton) ? Visibility.Visible : Visibility.Collapsed;
             BrowseFolderButton.IsEnabled = _enabled;
             BrowseFilesButton.IsEnabled = _enabled;
+            ApplyDropHint();
 
             StateChanged?.Invoke(this, EventArgs.Empty);
         }
@@ -335,6 +360,18 @@ namespace Remove_Top.Controls
         {
             bool loaded = HasFiles && _enabled;
             ClearLoadedButton.Visibility = (loaded && ShowClearButton) ? Visibility.Visible : Visibility.Collapsed;
+        }
+
+        /// <summary>
+        /// Oculta la pista de arrastre cuando la página lo pide y hay archivos
+        /// (por HasFiles, no por el flag de habilitación: así NO reaparece al
+        /// deshabilitar los controles durante el procesamiento). Con "Limpiar"
+        /// vuelve a mostrarse.
+        /// </summary>
+        private void ApplyDropHint()
+        {
+            DropZone.Visibility = (HasFiles && HideDropHintWhenLoaded)
+                ? Visibility.Collapsed : Visibility.Visible;
         }
 
         /// <summary>Aplica el color de acento a botones, pista de arrastre y tinte.</summary>

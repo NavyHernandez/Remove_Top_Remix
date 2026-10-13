@@ -122,6 +122,16 @@
                     <ic:FluentIcon Icon="ArrowSync" IconVariant="Regular" IconSize="Size20" />
                 </NavigationViewItem.Icon>
             </NavigationViewItem>
+            <NavigationViewItem x:Name="NavOrganizer" Tag="organize" Content="Organizar"
+                                 ToolTipService.ToolTip="Reproduce tu carpeta y arrastra canciones a carpetas destino">
+                <NavigationViewItem.Resources>
+                    <SolidColorBrush x:Key="NavigationViewItemForeground" Color="#E84393"/>
+                    <SolidColorBrush x:Key="NavigationViewItemForegroundSelected" Color="#E84393"/>
+                </NavigationViewItem.Resources>
+                <NavigationViewItem.Icon>
+                    <ic:FluentIcon Icon="FolderArrowRight" IconVariant="Regular" IconSize="Size20" />
+                </NavigationViewItem.Icon>
+            </NavigationViewItem>
             <NavigationViewItem x:Name="NavAccount" Tag="account" Content="Cuenta"
                                 ToolTipService.ToolTip="Perfil, actualizaciones y estadísticas de uso">
                 <NavigationViewItem.InfoBadge>

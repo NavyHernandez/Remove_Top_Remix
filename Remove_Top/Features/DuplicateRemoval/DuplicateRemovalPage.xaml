@@ -83,7 +83,8 @@
                 <!-- ==================================================== -->
                 <!-- SECCIÓN: Selección de la carpeta de origen           -->
                 <!-- ==================================================== -->
-                <Border BorderBrush="{ThemeResource ControlElevationBorderBrush}"
+                <Border x:Name="SourceSection"
+                        BorderBrush="{ThemeResource ControlElevationBorderBrush}"
                         BorderThickness="1"
                         CornerRadius="8"
                         Padding="16"
@@ -122,7 +123,8 @@
                 <!-- ==================================================== -->
                 <!-- SECCIÓN: Escaneo (loader + indicador de estado)      -->
                 <!-- ==================================================== -->
-                <Border BorderBrush="{ThemeResource ControlElevationBorderBrush}"
+                <Border x:Name="ScanSection"
+                        BorderBrush="{ThemeResource ControlElevationBorderBrush}"
                         BorderThickness="1"
                         CornerRadius="8"
                         Padding="16"

@@ -83,6 +83,26 @@ namespace Remove_Top.Features.AudioPreview
         /// <summary>Se dispara cuando la reproducción llega al final de forma natural.</summary>
         public event Action? PlaybackEnded;
 
+        /// <summary>Volumen de salida en el rango 0.0 (silencio) a 1.0 (completo).</summary>
+        private float _volume = 1.0f;
+
+        /// <summary>
+        /// Volumen de salida 0.0..1.0. Se recuerda entre cargas, porque la
+        /// salida WaveOutEvent se recrea en cada LoadAsync.
+        /// </summary>
+        public double Volume
+        {
+            get => _volume;
+            set
+            {
+                _volume = (float)Math.Clamp(value, 0, 1);
+                if (_output != null)
+                {
+                    try { _output.Volume = _volume; } catch { }
+                }
+            }
+        }
+
         /// <summary>Indica si un archivo es audio soportado por el previsualizador.</summary>
         public static bool IsSupportedAudio(string path)
         {
@@ -114,8 +134,17 @@ namespace Remove_Top.Features.AudioPreview
                         ResamplerQuality = 60
                     };
 
-                    _output = new WaveOutEvent();
+                    _output = new WaveOutEvent
+                    {
+                        // Latencia baja: tras un seek el audio nuevo sale en
+                        // ~50 ms en vez de ~300 ms (default) → saltar o
+                        // adelantar se siente inmediato. 3 buffers de ~33 ms
+                        // siguen siendo estables en cualquier máquina.
+                        DesiredLatency = 100,
+                        NumberOfBuffers = 3
+                    };
                     _output.PlaybackStopped += Output_PlaybackStopped;
+                    _output.Volume = _volume;
                     _output.Init(_resampler);
 
                     CurrentFilePath = path;

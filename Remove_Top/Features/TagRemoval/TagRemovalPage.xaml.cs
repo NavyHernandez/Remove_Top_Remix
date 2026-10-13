@@ -38,6 +38,7 @@ namespace Remove_Top.Features.TagRemoval
             ResultsListView.ItemsSource = _results;
             ClearButton.Content = UiHelpers.Content(Icon.Tag, "Eliminar etiquetas", foreground: ClearButton.Foreground);
             ReplaceButton.Content = UiHelpers.Content(Icon.Edit, "Aplicar reemplazo", foreground: ReplaceButton.Foreground);
+            RestartButton.Content = UiHelpers.Content(Icon.Broom, "Limpiar", foreground: RestartButton.Foreground);
 
             // Título y descripción del encabezado, centralizados en AppLimits.
             PageTitleText.Text = AppLimits.TagsPageTitle;
@@ -286,6 +287,12 @@ namespace Remove_Top.Features.TagRemoval
                 ProgressText.Text = "Proceso finalizado";
                 RestartButton.Visibility = Visibility.Visible;
 
+                // Tras terminar se ocultan las pestañas (origen + análisis +
+                // tarjeta "Eliminar/Reemplazar"): en la parte superior solo
+                // queda el camino de vuelta vía "Limpiar" (abajo). Durante el
+                // procesamiento el TabView queda visible para poder Cancelar.
+                ActionsTabView.Visibility = Visibility.Collapsed;
+
                 if (_activeSource.Truncated)
                 {
                     PremiumMessageText.Text = $"Se analizaron solo los primeros {_activeSource.ScannedFiles} " +
@@ -375,6 +382,7 @@ namespace Remove_Top.Features.TagRemoval
             CompleteBadge.Visibility = Visibility.Collapsed;
             RestartButton.Visibility = Visibility.Collapsed;
             PremiumSection.Visibility = Visibility.Collapsed;
+            ActionsTabView.Visibility = Visibility.Visible;
             UpdateUI();
         }
 

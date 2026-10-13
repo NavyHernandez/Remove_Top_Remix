@@ -1,19 +1,23 @@
-=== One Dj App v0.4.1 ===
+=== One Dj App v0.4.2 ===
 
-NUEVO: CONVERTIR FORMATOS
-✓ Nueva funcionalidad: convierte OGG/MPEG a WAV o MP3 320 kbps
-  en estéreo, con reducción de ruido y mejora de voz
-✓ Elige el formato en un menú: MP3 320 o WAV 16-bit
-✓ Tus notas de voz (.ogg de WhatsApp) también se convierten
-✓ Al terminar ves Pico y LUFS reales de cada archivo
+NUEVA FUNCIONALIDAD: ORGANIZAR
+✓ Nueva página para escuchar y organizar tu música
+✓ Reproductor integrado con avance automático
+✓ Arrastra cada canción a una de 7 carpetas destino
+✓ Icono de play/pausa en la fila que está sonando
+✓ Renombrar con clic derecho y deshacer movimientos
+✓ Ahora también lee las subcarpetas
 
-DESCARGAS DE YOUTUBE MÁS RÁPIDAS Y CLARAS
-✓ Motor de verificación más rápido (menos espera antes de descargar)
-✓ Mensajes de error honestos: sabrás qué pasó realmente
-✓ Si YouTube solo ofrece cierto formato, se intenta por otra vía
-✓ Al normalizar se borran los temporales y se te informa cuántos
+EDICIÓN RÁPIDA MÁS CLARA
+✓ Al aplicar cambios se confirma "✓ Cambios aplicados"
+✓ La vista baja sola hasta los resultados
+✓ Fix: el resultado ya no desaparecía al instante
+
+MENOS PASOS EN ETIQUETAS Y DUPLICADOS
+✓ Al terminar solo quedan los resultados y "Limpiar"
+✓ En Etiquetas, "Limpiar" ahora lleva su icono
 
 DISEÑO MÁS LIMPIO
-✓ Checks con el color de cada funcionalidad
-✓ Botón Convertir a todo el ancho
-✓ Menú sin flecha innecesaria
+✓ El aviso de arrastre desaparece al cargar una carpeta
+✓ Mensajes de estado con icono y sin nombres de archivo
+✓ Renombrar masivo: los patrones ignoran mayúsculas

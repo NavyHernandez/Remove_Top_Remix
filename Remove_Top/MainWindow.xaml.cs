@@ -7,6 +7,7 @@ using Remove_Top.Features.FormatConverter;
 using Remove_Top.Features.DuplicateRemoval;
 using Remove_Top.Features.Downloader;
 using Remove_Top.Features.Normalization;
+using Remove_Top.Features.Organizer;
 using Remove_Top.Features.QuickRename;
 using Remove_Top.Features.TagRemoval;
 using Remove_Top.Features.VocalRemoval;
@@ -160,6 +161,7 @@ namespace Remove_Top
                         "tags" => typeof(TagRemovalPage),
                         "download" => typeof(DownloaderPage),
                         "converter" => typeof(FormatConverterPage),
+                        "organize" => typeof(OrganizerPage),
                         "account" => typeof(AccountPage),
                         _ => throw new InvalidOperationException($"Unknown tag: {tag}")
                     };
