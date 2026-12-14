@@ -105,7 +105,10 @@ namespace Remove_Top.Features.Downloader
 
             if (count == 0)
                 return 0;
-            File.WriteAllText(CookiesPath, sb.ToString(), Encoding.UTF8);
+            // SIN BOM: yt-dlp rechaza el archivo si empieza con el marcador UTF-8
+            // ("does not look like a Netscape format cookies file") y entonces la
+            // sesión del usuario nunca se usa.
+            File.WriteAllText(CookiesPath, sb.ToString(), new UTF8Encoding(false));
             return count;
         }
 
@@ -117,12 +120,33 @@ namespace Remove_Top.Features.Downloader
                 if (!File.Exists(CookiesPath))
                     return false;
                 var info = new FileInfo(CookiesPath);
-                return info.Length > 0 && DateTime.UtcNow - info.LastWriteTimeUtc < MaxCookieAge;
+                if (info.Length <= 0 || DateTime.UtcNow - info.LastWriteTimeUtc >= MaxCookieAge)
+                    return false;
+                StripBomIfNeeded(info);
+                return true;
             }
             catch
             {
                 return false;
             }
+        }
+
+        /// <summary>
+        /// Migra un cookies.txt exportado por versiones anteriores que incluían
+        /// el BOM UTF-8: yt-dlp lo rechaza y la sesión queda inservible. Se
+        /// reescribe sin BOM conservando la fecha para no falsear la frescura.
+        /// </summary>
+        private static void StripBomIfNeeded(FileInfo info)
+        {
+            try
+            {
+                var bytes = File.ReadAllBytes(CookiesPath);
+                if (bytes.Length < 3 || bytes[0] != 0xEF || bytes[1] != 0xBB || bytes[2] != 0xBF)
+                    return;
+                File.WriteAllBytes(CookiesPath, bytes[3..]);
+                File.SetLastWriteTimeUtc(CookiesPath, info.LastWriteTimeUtc);
+            }
+            catch { }
         }
 
         /// <summary>Borra perfil y cookies (desconectar). Mejor esfuerzo, sin excepciones.</summary>

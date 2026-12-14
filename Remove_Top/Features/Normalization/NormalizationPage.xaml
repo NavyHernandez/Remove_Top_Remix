@@ -415,17 +415,31 @@
                                 </DataTemplate>
                             </ListView.ItemTemplate>
                         </ListView>
-                        <Button x:Name="ClearButton"
-                                Content="Limpiar"
-                                Click="ClearButton_Click"
-                                CornerRadius="4"
-                                HorizontalAlignment="Center"
-                                MinWidth="220"
-                                Visibility="Collapsed"
-                                Background="Transparent"
-                                BorderBrush="#5B9BD5"
-                                Foreground="#5B9BD5"
-                                BorderThickness="1.5" />
+                        <!-- ACCIONES FINALES: abrir carpeta de salida + limpiar.
+                             Mismo patrón que Descargas/Stems: fantasma
+                             "Abrir ubicación" + sólido "Limpiar". -->
+                        <StackPanel x:Name="EndActionsSection"
+                                    Orientation="Horizontal"
+                                    HorizontalAlignment="Center"
+                                    Spacing="12"
+                                    Visibility="Collapsed">
+                            <Button x:Name="OpenFolderButton"
+                                    Click="OpenFolderButton_Click"
+                                    CornerRadius="4"
+                                    MinWidth="220"
+                                    Background="Transparent"
+                                    Foreground="#5B9BD5"
+                                    BorderBrush="#5B9BD5"
+                                    BorderThickness="1" />
+                            <Button x:Name="ClearButton"
+                                    Click="ClearButton_Click"
+                                    CornerRadius="4"
+                                    MinWidth="220"
+                                    Background="#5B9BD5"
+                                    Foreground="White"
+                                    BorderBrush="#5B9BD5"
+                                    BorderThickness="1" />
+                        </StackPanel>
                     </StackPanel>
                 </Border>
 

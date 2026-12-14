@@ -6,6 +6,7 @@ using System.IO;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
+using System.Text;
 using System.Text.RegularExpressions;
 
 namespace Remove_Top.Features.BatchRename
@@ -110,13 +111,17 @@ namespace Remove_Top.Features.BatchRename
 
             try
             {
+                // Patrones plegados una sola vez (minúsculas sin acentos).
+                var foldedPatterns = patterns.Select(AccentFolder.Fold)
+                                             .Where(p => p.Length > 0)
+                                             .ToArray();
+
                 var affected = Directory.EnumerateFiles(folderPath, "*.*", SearchOption.AllDirectories)
                     .Where(IsSupportedFile)
                     .Where(f =>
                     {
-                        var name = Path.GetFileNameWithoutExtension(f);
-                        return patterns.Any(p =>
-                            name.Contains(p, StringComparison.OrdinalIgnoreCase));
+                        var name = AccentFolder.Fold(Path.GetFileNameWithoutExtension(f));
+                        return foldedPatterns.Any(name.Contains);
                     })
                     .ToList();
 
@@ -140,11 +145,14 @@ namespace Remove_Top.Features.BatchRename
             out int totalFound)
         {
             var affected = new List<string>();
+            var foldedPatterns = patterns.Select(AccentFolder.Fold)
+                                         .Where(p => p.Length > 0)
+                                         .ToArray();
             foreach (var file in files)
             {
                 if (!IsSupportedFile(file)) continue;
-                var name = Path.GetFileNameWithoutExtension(file);
-                if (patterns.Any(p => name.Contains(p, StringComparison.OrdinalIgnoreCase)))
+                var name = AccentFolder.Fold(Path.GetFileNameWithoutExtension(file));
+                if (foldedPatterns.Any(name.Contains))
                     affected.Add(file);
             }
 
@@ -161,7 +169,8 @@ namespace Remove_Top.Features.BatchRename
             string folderPath,
             string[] patterns,
             IProgress<RenameProgress> progress,
-            CancellationToken cancellationToken = default)
+            CancellationToken cancellationToken = default,
+            bool replaceSeparatorsWithSpace = true)
         {
             if (!Directory.Exists(folderPath))
                 throw new DirectoryNotFoundException($"No se encontró la carpeta: {folderPath}");
@@ -170,7 +179,7 @@ namespace Remove_Top.Features.BatchRename
                 throw new ArgumentException("Debe agregar al menos un patrón.");
 
             var files = GetAffectedFiles(folderPath, patterns);
-            await ProcessFilesAsync(files, patterns, progress, cancellationToken);
+            await ProcessFilesAsync(files, patterns, progress, cancellationToken, replaceSeparatorsWithSpace);
         }
 
         /// <summary>
@@ -188,7 +197,8 @@ namespace Remove_Top.Features.BatchRename
             string[] files,
             string[] patterns,
             IProgress<RenameProgress> progress,
-            CancellationToken cancellationToken = default)
+            CancellationToken cancellationToken = default,
+            bool replaceSeparatorsWithSpace = true)
         {
             int total = files.Length;
             int done = 0;
@@ -210,7 +220,7 @@ namespace Remove_Top.Features.BatchRename
                         RenameResult result;
                         try
                         {
-                            result = RenameFile(files[i], patterns);
+                            result = RenameFile(files[i], patterns, replaceSeparatorsWithSpace);
                         }
                         catch (Exception ex)
                         {
@@ -244,11 +254,80 @@ namespace Remove_Top.Features.BatchRename
         }
 
         /// <summary>
+        /// Elimina TODAS las ocurrencias del patrón del nombre, insensible a
+        /// mayúsculas y acentos («CANCION» borra «canción»). Localiza cada
+        /// tramo en la forma plegada (minúsculas sin acentos) y lo borra del
+        /// nombre ORIGINAL traduciendo los índices con el mapa de
+        /// <see cref="AccentFolder.FoldWithMap"/>; borra de derecha a
+        /// izquierda para que los índices pendientes sigan válidos.
+        /// Un patrón que pliega a vacío (p. ej. solo marcas combinantes) se
+        /// ignora.
+        /// </summary>
+        private static string RemovePatternOccurrences(string name, string pattern)
+        {
+            var foldedPattern = AccentFolder.Fold(pattern);
+            if (foldedPattern.Length == 0 || name.Length == 0) return name;
+
+            var folded = AccentFolder.FoldWithMap(name, out var map);
+
+            // Encuentra todas las ocurrencias no solapadas (avance por la
+            // longitud del patrón, igual que String.Replace).
+            var spans = new List<(int Start, int End)>();
+            int at = 0;
+            while ((at = folded.IndexOf(foldedPattern, at, StringComparison.Ordinal)) >= 0)
+            {
+                spans.Add((map[at], map[at + foldedPattern.Length - 1] + 1));
+                at += foldedPattern.Length;
+            }
+            if (spans.Count == 0) return name;
+
+            // Borra en el nombre original de derecha a izquierda; el fin se
+            // acota a la longitud vigente por si dos tramos solaparon (defensa,
+            // no debería ocurrir: el mapa de FormD es monótono).
+            var sb = new StringBuilder(name);
+            for (int i = spans.Count - 1; i >= 0; i--)
+            {
+                int start = spans[i].Start;
+                if (start >= sb.Length) continue;
+                int length = Math.Min(spans[i].End, sb.Length) - start;
+                if (length > 0) sb.Remove(start, length);
+            }
+
+            return sb.ToString();
+        }
+
+        /// <summary>
+        /// Indica si un patrón está compuesto SOLO por separadores (guiones
+        /// bajos «_», guiones medios «-» y espacios). Con la opción de
+        /// conservar separadores activa estos patrones no se borran: se
+        /// convierten en espacio mediante <see cref="ReplaceSeparatorsWithSpace"/>.
+        /// </summary>
+        private static bool IsSeparatorOnly(string pattern)
+        {
+            if (string.IsNullOrEmpty(pattern)) return false;
+            foreach (var c in pattern)
+            {
+                if (c != '_' && c != '-' && !char.IsWhiteSpace(c)) return false;
+            }
+            return true;
+        }
+
+        /// <summary>
+        /// Convierte los guiones bajos y guiones medios del nombre en espacios
+        /// (en vez de borrarlos), para que «Hola_mi_amor» quede «Hola mi amor»
+        /// y no «Holamiamor». Los espacios repetidos se colapsan después.
+        /// </summary>
+        private static string ReplaceSeparatorsWithSpace(string name)
+            => name.Replace('_', ' ').Replace('-', ' ');
+
+        /// <summary>
         /// Renombra un archivo eliminando TODOS los patrones de su nombre (sin extensión).
         /// Si el nuevo nombre ya existe, agrega un contador "(1)", "(2)", etc.
         /// Si no hay cambios en el nombre, retorna Success=false sin mover el archivo.
+        /// Con <paramref name="replaceSeparatorsWithSpace"/> los guiones bajos y
+        /// medios se convierten en espacio en lugar de eliminarse.
         /// </summary>
-        private RenameResult RenameFile(string filePath, string[] patterns)
+        private RenameResult RenameFile(string filePath, string[] patterns, bool replaceSeparatorsWithSpace)
         {
             var dir = Path.GetDirectoryName(filePath)!;
             var nameWithoutExt = Path.GetFileNameWithoutExtension(filePath);
@@ -257,8 +336,13 @@ namespace Remove_Top.Features.BatchRename
             var newNameWithoutExt = nameWithoutExt;
             foreach (var pattern in patterns)
             {
-                newNameWithoutExt = newNameWithoutExt.Replace(pattern, "", StringComparison.OrdinalIgnoreCase);
+                // Con la opción activa, un patrón que es solo separadores no se
+                // borra: se deja para que el paso siguiente lo vuelva espacio.
+                if (replaceSeparatorsWithSpace && IsSeparatorOnly(pattern)) continue;
+                newNameWithoutExt = RemovePatternOccurrences(newNameWithoutExt, pattern);
             }
+            if (replaceSeparatorsWithSpace)
+                newNameWithoutExt = ReplaceSeparatorsWithSpace(newNameWithoutExt);
             newNameWithoutExt = newNameWithoutExt.Trim();
             // Colapsa espacios múltiples con el Regex precompilado (sin recompilar por archivo).
             newNameWithoutExt = WhitespaceRegex.Replace(newNameWithoutExt, " ");

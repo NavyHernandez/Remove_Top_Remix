@@ -35,6 +35,16 @@ namespace Remove_Top.Features.DuplicateRemoval
         /// </summary>
         SubsetMatch,
 
+        /// <summary>
+        /// Huella acústica (Chromaprint vía fpcalc): la MISMA GRABACIÓN con
+        /// nombres y/o codificaciones distintas (mismo sonido, bytes y tamaño
+        /// diferentes). Se agrupa por similitud de huella ≥
+        /// AppLimits.DuplicatesAcousticSimilarity y el DurationVerifier la
+        /// confirma por tamaño o duración casi idénticos. Se muestra con el
+        /// badge "Huella" en la pestaña Exactos y viene marcada por defecto.
+        /// </summary>
+        AcousticMatch,
+
         /// <summary>Tamaño menor al mínimo válido (probablemente dañado).</summary>
         Damaged
     }

@@ -59,6 +59,9 @@ namespace Remove_Top.Features.FormatConverter
         /// <summary>Previsualizador de audio (módulo compartido).</summary>
         private readonly AudioPreviewPlayer _previewPlayer = new();
 
+        /// <summary>Icono mostrado en el botón Play/Pausa (para no re-crearlo sin cambios).</summary>
+        private Icon? _transportIcon;
+
         /// <summary>Timer que refresca el playhead y el reloj del preview.</summary>
         private readonly DispatcherTimer _previewTimer;
 
@@ -91,6 +94,7 @@ namespace Remove_Top.Features.FormatConverter
             _previewTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(100) };
             _previewTimer.Tick += PreviewTimer_Tick;
             _previewPlayer.PlaybackEnded += PreviewPlayer_PlaybackEnded;
+            _previewPlayer.StateChanged += PreviewPlayer_StateChanged;
             PreviewWaveform.SeekRequested += PreviewWaveform_SeekRequested;
         }
 
@@ -619,11 +623,30 @@ namespace Remove_Top.Features.FormatConverter
             bool playing = _previewPlayer.State == AudioPreviewState.Playing;
             PreviewPlayButton.IsEnabled = loaded;
             PreviewStopButton.IsEnabled = loaded;
-            PreviewPlayButton.Content = UiHelpers.Icon(
-                playing ? Icon.Pause : Icon.Play,
-                IconVariant.Regular,
-                IconSize.Size16,
-                foreground: PreviewPlayButton.Foreground);
+
+            // Solo re-crea el icono si cambió: el evento StateChanged y otros
+            // caminos llaman a este método con frecuencia.
+            var desired = playing ? Icon.Pause : Icon.Play;
+            if (_transportIcon != desired)
+            {
+                _transportIcon = desired;
+                PreviewPlayButton.Content = UiHelpers.Icon(
+                    desired,
+                    IconVariant.Regular,
+                    IconSize.Size16,
+                    foreground: PreviewPlayButton.Foreground);
+            }
+        }
+
+        /// <summary>
+        /// Cambio de estado del motor (play/pausa/stop/fin natural): refresca
+        /// el icono del botón para que siempre refleje la realidad, aunque el
+        /// cambio no haya partido del propio botón. El evento puede llegar
+        /// desde un hilo de audio, así que se marea a la UI.
+        /// </summary>
+        private void PreviewPlayer_StateChanged()
+        {
+            DispatcherQueue.TryEnqueue(UpdateTransportControls);
         }
 
         /// <summary>Botón Play/Pausa del mini reproductor.</summary>

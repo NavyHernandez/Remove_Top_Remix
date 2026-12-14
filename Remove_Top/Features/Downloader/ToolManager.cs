@@ -100,6 +100,36 @@ namespace Remove_Top.Features.Downloader
         }
 
         /// <summary>
+        /// Carpeta de Chromaprint (fpcalc) bajo tools\, usada por la detección
+        /// de duplicados por huella acústica (Features/DuplicateRemoval).
+        /// </summary>
+        public static string FpcalcDir => Path.Combine(ToolsRoot, "chromaprint");
+
+        /// <summary>
+        /// Ruta a fpcalc.exe si está disponible. El zip oficial extrae dentro
+        /// de una subcarpeta con la versión (chromaprint-fpcalc-x.y.z-windows-x86_64/),
+        /// así que se busca recursivamente, igual que ffmpeg.exe. El binario es
+        /// autocontenido (FFmpeg ligado estáticamente): no necesita DLLs extra.
+        /// </summary>
+        public static string? FpcalcExe
+        {
+            get
+            {
+                try
+                {
+                    if (!Directory.Exists(FpcalcDir)) return null;
+                    var direct = Path.Combine(FpcalcDir, "fpcalc.exe");
+                    if (File.Exists(direct)) return direct;
+                    return Directory.GetFiles(FpcalcDir, "fpcalc.exe", SearchOption.AllDirectories).FirstOrDefault();
+                }
+                catch { return null; }
+            }
+        }
+
+        /// <summary>Generador de huellas Chromaprint presente y listo para usarse.</summary>
+        public static bool IsFpcalcReady => FpcalcExe != null;
+
+        /// <summary>
         /// Motor ya verificado en esta sesión: evita re-verificar PyPI/GitHub y
         /// recalentar en cada clic ("Intentar de nuevo" y 2.º enlace van rápido).
         /// Solo cubre la verificación; el servidor PO se chequea aparte (ping).
@@ -213,6 +243,67 @@ namespace Remove_Top.Features.Downloader
         }
 
         /// <summary>
+        /// URL del zip oficial de fpcalc para Windows x64. Va PINEADO a una
+        /// versión concreta: los assets de release de acoustid/chromaprint no
+        /// tienen alias "latest" con nombre fijo. Si la release desaparece en
+        /// el futuro, basta con actualizar este string (el fallo degrada a
+        /// "sin huellas", nunca tumba el escaneo).
+        /// </summary>
+        private static string FpcalcUrl()
+            => "https://github.com/acoustid/chromaprint/releases/download/v1.6.2/chromaprint-fpcalc-1.6.2-windows-x86_64.zip";
+
+        /// <summary>
+        /// Asegura que fpcalc.exe (Chromaprint) esté descargado en
+        /// tools\chromaprint. Aprovisionamiento on-demand al estilo ffmpeg:
+        /// se invoca la primera vez que el escaneo de Duplicados necesita la
+        /// fase de huellas acústicas. Devuelve false en cualquier fallo
+        /// (p. ej. sin conexión la primera vez) para que el llamante OMITA
+        /// la fase de huellas sin tumbar el escaneo; la cancelación sí se
+        /// propaga (OperationCanceledException) para que el usuario pueda
+        /// interrumpir la descarga.
+        /// </summary>
+        public async Task<bool> EnsureFpcalcAsync(
+            IProgress<ToolProgress>? progress = null,
+            CancellationToken ct = default)
+        {
+            try
+            {
+                if (IsFpcalcReady)
+                {
+                    progress?.Report(new ToolProgress { Status = "Chromaprint listo", Percentage = 100 });
+                    return true;
+                }
+
+                Directory.CreateDirectory(ToolsRoot);
+                progress?.Report(new ToolProgress { Status = "Preparando Chromaprint (fpcalc)...", Percentage = 0 });
+
+                var zip = Path.Combine(ToolsRoot, "fpcalc.zip");
+                await DownloadAsync(FpcalcUrl(), zip, p => progress?.Report(new ToolProgress
+                {
+                    Status = "Descargando Chromaprint (fpcalc)...",
+                    Percentage = p
+                }), ct);
+
+                ExtractZip(zip, FpcalcDir);          // extracción anti zip-slip (ya verificada)
+                var exe = FpcalcExe;                  // resuelve la subcarpeta de versión
+                if (exe != null) RemoveMotw(exe);     // marca de la web del zip descargado
+                TryDelete(zip);
+                return exe != null;
+            }
+            catch (OperationCanceledException)
+            {
+                throw; // cancelación del usuario: se propaga al escáner
+            }
+            catch (Exception ex)
+            {
+                // Sin fpcalc no hay fase de huellas: se registra y el escaneo
+                // continúa con los detectores de nombre/hash/palabra clave.
+                App.Log("ToolManager.Fpcalc", ex.Message, ex.StackTrace);
+                return false;
+            }
+        }
+
+        /// <summary>
         /// Instala o actualiza un paquete de PyPI comparando la versión instalada
         /// (guardada en <paramref name="versionFile"/>) con la última publicada.
         /// </summary>
@@ -224,9 +315,11 @@ namespace Remove_Top.Features.Downloader
             if (latest == null)
                 return;
 
-            var alreadyInstalled = Directory.Exists(Path.Combine(SitePackages, package.Replace('-', '_')));
+            var packageDir = Path.Combine(SitePackages, package.Replace('-', '_'));
+            var alreadyInstalled = Directory.Exists(packageDir);
             if (alreadyInstalled && string.Equals(installed, latest.Value.version, StringComparison.OrdinalIgnoreCase))
             {
+                EnsurePycachePurged(package, packageDir, latest.Value.version);
                 progress?.Invoke(100);
                 return;
             }
@@ -234,6 +327,11 @@ namespace Remove_Top.Features.Downloader
             var whl = Path.Combine(ToolsRoot, latest.Value.fileName);
             await DownloadAsync(latest.Value.url, whl, progress, ct);
             ExtractZip(whl, SitePackages);
+            // Los wheels traen mtime fijo y a veces el mismo tamaño entre
+            // versiones: un .pyc viejo puede seguir siendo "válido" para Python
+            // y ejecutarse en lugar del código nuevo (versión mezclada). Se
+            // purga la caché del paquete para forzar la recompilación.
+            EnsurePycachePurged(package, packageDir, latest.Value.version);
             RemoveMotw(whl);
             TryDelete(whl);
             File.WriteAllText(versionFile, latest.Value.version);
@@ -269,6 +367,7 @@ namespace Remove_Top.Features.Downloader
                 var whl = Path.Combine(ToolsRoot, latest.Value.fileName);
                 await DownloadAsync(latest.Value.url, whl, p => progress?.Invoke(p * 0.3), ct);
                 ExtractZip(whl, SitePackages);
+                PurgePycache(Path.Combine(SitePackages, "yt_dlp_plugins"));
                 RemoveMotw(whl);
                 TryDelete(whl);
 
@@ -816,6 +915,51 @@ namespace Remove_Top.Features.Downloader
         private static void TryDelete(string path)
         {
             try { if (File.Exists(path)) File.Delete(path); }
+            catch { }
+        }
+
+        /// <summary>
+        /// Purga una sola vez por versión las cachés de bytecode
+        /// (<c>__pycache__</c>) de un paquete, para que Python recompile desde
+        /// las fuentes instaladas. Evita el bug de wheels con mtime fijo y
+        /// tamaño igual, donde un .pyc viejo se considera vigente y se ejecuta
+        /// en lugar del código nuevo (versión mezclada). El sello por versión
+        /// hace que también se corrija en instalaciones ya existentes, sin
+        /// borrar la caché en cada arranque.
+        /// </summary>
+        private static void EnsurePycachePurged(string package, string packageRoot, string version)
+        {
+            try
+            {
+                var stampFile = Path.Combine(ToolsRoot, package.Replace('-', '_') + ".pycache.stamp");
+                var stamped = File.Exists(stampFile) ? File.ReadAllText(stampFile).Trim() : "";
+                if (string.Equals(stamped, version, StringComparison.OrdinalIgnoreCase))
+                    return;
+                if (Directory.Exists(packageRoot))
+                {
+                    foreach (var dir in Directory.EnumerateDirectories(
+                        packageRoot, "__pycache__", SearchOption.AllDirectories))
+                    {
+                        try { Directory.Delete(dir, recursive: true); } catch { }
+                    }
+                }
+                try { File.WriteAllText(stampFile, version); } catch { }
+            }
+            catch { }
+        }
+
+        /// <summary>Borra las cachés de bytecode de un paquete (sin sello).</summary>
+        private static void PurgePycache(string packageRoot)
+        {
+            try
+            {
+                if (!Directory.Exists(packageRoot)) return;
+                foreach (var dir in Directory.EnumerateDirectories(
+                    packageRoot, "__pycache__", SearchOption.AllDirectories))
+                {
+                    try { Directory.Delete(dir, recursive: true); } catch { }
+                }
+            }
             catch { }
         }
 

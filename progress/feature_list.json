@@ -1,824 +1,825 @@
 {
- "project": "One Dj App",
- "description": "Aplicación WinUI 3 (Windows App SDK) para procesamiento y mejoramiento de audio. Herramientas de normalización, renombrado, extracción de stems y eliminación de duplicados.",
- "rules": {
-  "one_feature_at_a_time": true,
-  "require_build_to_close": true,
-  "valid_status": [
-   "pending",
-   "in_progress",
-   "done",
-   "blocked"
+  "project": "One Dj App",
+  "description": "Aplicación WinUI 3 (Windows App SDK) para procesamiento y mejoramiento de audio. Herramientas de normalización, renombrado, extracción de stems y eliminación de duplicados.",
+  "rules": {
+    "one_feature_at_a_time": true,
+    "require_build_to_close": true,
+    "valid_status": [
+      "pending",
+      "in_progress",
+      "done",
+      "blocked"
+    ]
+  },
+  "features": [
+    {
+      "id": 1,
+      "name": "normalization",
+      "title": "Normalización de audio",
+      "description": "Ajusta el nivel de pico a un dBFS objetivo con NAudio, masterización ligera y exporta a WAV. Incluye corrección ortográfica automática de nombres (tildes), limpieza de paréntesis/corchetes, eliminación de palabras clave (audio/video/oficial) y Title Case.",
+      "acceptance": [
+        "Normaliza archivos de audio a dBFS objetivo",
+        "Masterización ligera: paso alto → EQ → compresor → limitador",
+        "SpanishNameCorrector corrige tildes con diccionario local",
+        "CleanOutputName elimina paréntesis, palabras clave y aplica Title Case",
+        "Omite archivos ya procesados (verificación dual: nombre original + corregido)",
+        "Botón 'Cancelar y empezar de nuevo' tras el análisis",
+        "InfoBar con límites desde AppLimits"
+      ],
+      "status": "done"
+    },
+    {
+      "id": 2,
+      "name": "batch_rename",
+      "title": "Renombrado masivo",
+      "description": "Elimina texto específico de los nombres de archivos en lote. API de IA unificada a TopRemixServerApiClient con endpoint configurable. Botón Cancelar para resetear.",
+      "acceptance": [
+        "Elimina patrones de texto de nombres de archivos",
+        "Persiste hasta 30 patrones en patterns.json",
+        "API client unificado (TopRemixServerApiClient)",
+        "Botón 'Limpiar' conservando patrones",
+        "Botón 'Cancelar' centrado para resetear página",
+        "Botones se ocultan tras mostrar resultados",
+        "Badge 'Versión Gratuita' con límites desde AppLimits"
+      ],
+      "status": "done"
+    },
+    {
+      "id": 3,
+      "name": "quick_rename",
+      "title": "Edición rápida de nombres",
+      "description": "Lista .mp3/.wav de la carpeta (recursivo, incluye subcarpetas) y permite editar nombres inline (incluye extensión). Tope de 1000 archivos, badge 'Versión Gratuita', marca www.top-remix.com y botón 'Limpiar'. Sin funcionalidad de IA. Reorden de partes: chips arrastrables horizontales, unión con doble clic, separación con clic derecho, deshacer, vista previa de 10 archivos y canción guía seleccionable.",
+      "acceptance": [
+        "Lista archivos de audio de la carpeta (recursivo, incluye subcarpetas)",
+        "Edición inline de nombres con File.Move",
+        "Tope de 1000 archivos desde AppLimits.QuickRenameMaxFilesToScan",
+        "Badge 'Versión Gratuita' + mensaje de límite (AppLimits.QuickRenameLimitMessage)",
+        "Marca www.top-remix.com centrada en la línea de 'Nombres editables'",
+        "Botón 'Limpiar' al final de los resultados",
+        "Al terminar muestra una etiqueta con cuántos archivos se renombraron y recarga la lista",
+        "Sin barra de progreso ni lista de resultados",
+        "Sin dependencias de IA",
+        "Reorden de partes: separador guion/espacio, chips arrastrables horizontales",
+        "Unir bloques con doble clic (fuente→destino) y separar con clic derecho (espacio)",
+        "Botón deshacer del último cambio (unión, separación o reorden)",
+        "Vista previa en vivo de los primeros 10 archivos",
+        "Canción guía por checkbox (selección única) usando LoadedName",
+        "Reporte de fallos por archivo en la aplicación de cambios",
+        "Badge '✓ Cambios aplicados' (verde; 'Cancelado' en ámbar) + scroll a la tarjeta de resultados al terminar; fix de carrera: Source.SetEnabled(true) en el finally ANTES de bajar _isProcessing, para que su StateChanged no colapse la tarjeta recién mostrada"
+      ],
+      "status": "done"
+    },
+    {
+      "id": 4,
+      "name": "vocal_removal",
+      "title": "Extracción de stems",
+      "description": "Separa voz/bajo/melodía/batería con modelo ONNX single-file HT-Demucs (4 stems en una pasada, ~166 MB, 1 sesión). Exporta WAV a OneDj_Stems. 1 canción por lote; solo Voz por defecto; sesión liberada al salir.",
+      "acceptance": [
+        "Separación de 4 stems con modelo single-file ONNX (una sola inferencia por chunk)",
+        "Exporta WAV estéreo a subcarpeta OneDj_Stems",
+        "Máximo 1 canción estéreo por lote",
+        "Modelo descargado desde HuggingFace (~166 MB) con migración del bag FT anterior",
+        "Memoria/CPU optimizadas: 1 sesión, unload al salir, CPU con 2 cores libres, prioridad BelowNormal"
+      ],
+      "status": "done"
+    },
+    {
+      "id": 5,
+      "name": "duplicate_removal",
+      "title": "Eliminación de duplicados",
+      "description": "Escaneo recursivo con pipeline: nombre normalizado → nombre contenido (subconjunto) → hash SHA-256 → palabra clave. Detección difusa '1 letra'. Extensión de múltiples capas. Eliminación a Papelera o definitiva.",
+      "acceptance": [
+        "Pipeline de detección por prioridad (5 fases)",
+        "Nombre contenido: subconjunto de palabras (SubsetNameDetector)",
+        "StripAllExtensions: fix extensiones múltiples (.mp3.vdjstems)",
+        "Detección difusa '1 letra de diferencia'",
+        "Verificación por duración de audio (incluido SubsetMatch)",
+        "Eliminación a Papelera de Windows o borrado definitivo",
+        "Detección de archivos dañados (< 6 KB)",
+        "Icono check verde cuando no hay duplicados",
+        "Botones de acciones centrados",
+        "Botón 'Limpiar' al final",
+        "Tras una eliminación con éxito solo quedan los resultados y 'Limpiar' (se ocultan Origen, Escaneo y el TabView); 'Limpiar' o una carpeta nueva restauran el estado inicial vía ResetResults"
+      ],
+      "status": "done"
+    },
+    {
+      "id": 6,
+      "name": "ui_icons_and_text",
+      "title": "Iconos en botones y mejora de texto",
+      "description": "Agregar iconos FluentIcons a los botones principales de cada funcionalidad y mejorar los textos descriptivos para mejor experiencia de usuario.",
+      "acceptance": [
+        "Botones principales con iconos FluentIcons",
+        "Textos descriptivos claros en cada sección",
+        "Consistencia visual en todas las páginas"
+      ],
+      "status": "pending"
+    },
+    {
+      "id": 7,
+      "name": "usage_metrics",
+      "title": "Funcionalidad Uso (Métricas)",
+      "description": "Se intentó integrar en la página Cuenta (UsageTracker + usage.json + tiempo por página + contadores de operaciones), pero el usuario la DESCARTÓ: se eliminó todo lo relacionado con estadísticas de uso (UI, servicio y wiring). La página Cuenta quedó solo con Perfil y Actualizaciones. Pendiente de decidir si se retoma con otro enfoque.",
+      "acceptance": [
+        "Bloque 'Estadísticas de uso' eliminado de la página Cuenta",
+        "UsageTracker, usage.json y sus wiring eliminados (sin código residual)",
+        "Página Cuenta conserva Perfil y Actualizaciones",
+        "Build 0 errores"
+      ],
+      "status": "pending"
+    },
+    {
+      "id": 8,
+      "name": "rename_app",
+      "title": "Cambiar nombre a 'Top Dj App'",
+      "description": "App renombrada a 'Top Dj App' en título de ventana, menú y badges de las 5 páginas. Identidad y textos de marca centralizados en AppLimits (AppName, AppSubtitle, AppBrandSite, AppDataFolderName). Ejecutable TopDjApp.exe. Carpeta de datos %LOCALAPPDATA%\\Remove_Top conservada. www.top-remix.com sin cambios.",
+      "acceptance": [
+        "Título de ventana principal: 'Top Dj App'",
+        "Menú y badges de marca usan AppLimits.AppName",
+        "Subtítulo del menú editable desde AppLimits.AppSubtitle",
+        "www.top-remix.com centralizado en AppLimits.AppBrandSite (sin cambiar el dominio)",
+        "Nombre del ejecutable cambiado a TopDjApp.exe",
+        "Carpeta de datos %LOCALAPPDATA%\\Remove_Top conservada (AppDataFolderName)",
+        "AGENTS.md actualizado con el nuevo nombre"
+      ],
+      "status": "done"
+    },
+    {
+      "id": 9,
+      "name": "app_icons",
+      "title": "Iconos de la aplicación",
+      "description": "Diseñar e integrar iconos oficiales de la app (logo, icono de tarea, icono de ventana).",
+      "acceptance": [
+        "Logo de la app en el header de cada página",
+        "Icono de tarea (taskbar) personalizado",
+        "Icono de ventana (title bar) personalizado",
+        "Formatos: .ico, .png (diferentes tamaños)"
+      ],
+      "status": "pending"
+    },
+    {
+      "id": 10,
+      "name": "ai_server_connection",
+      "title": "Conexión al servidor de IA",
+      "description": "Integrar la conexión real al servidor de IA (TopRemix) para sugerencias de patrones y corrección de nombres. Configurar endpoint, modelo y API key.",
+      "acceptance": [
+        "TopRemixServerApiClient conecta al endpoint real",
+        "API key configurada y funcionando",
+        "Sugerencias de patrones desde el servidor",
+        "Corrección de nombres con IA (opcional)",
+        "Manejo de errores de conexión"
+      ],
+      "status": "pending"
+    },
+    {
+      "id": 11,
+      "name": "normalization_cancel_loading",
+      "title": "Botón cancelar al cargar archivos (Normalización)",
+      "description": "El botón CancelButton de Normalización actúa como 'Cancelar' (icono Dismiss) mientras se analizan los archivos: visible desde que comienza el análisis, cancela la tarea (CancellationToken) y resetea la página al estado inicial mostrando 'Análisis cancelado. Selecciona una carpeta para volver a empezar.' Al terminar el análisis vuelve a 'Limpiar' (icono Broom). El escaneo deshabilita BrowseButton para evitar análisis simultáneos.",
+      "acceptance": [
+        "Botón cancelar visible durante el análisis/escaneo de archivos",
+        "Cancela el análisis en curso y resetea la página al estado inicial",
+        "Consistente con el patrón de cancelación del resto de features"
+      ],
+      "status": "done"
+    },
+    {
+      "id": 12,
+      "name": "batch_rename_max_files",
+      "title": "Máximo de 1000 canciones en Renombrado Masivo",
+      "description": "Máximo de 1000 archivos/canciones en el Renombrado Masivo con el límite y los textos de UI centralizados en AppLimits. Escaneo recursivo (incluye subcarpetas). Si la carpeta supera el máximo y el renombrado termina, aparece la tarjeta premium (mismo patrón que DuplicateRemoval).",
+      "acceptance": [
+        "Límite real de 1000 archivos en BatchRename (AppLimits.BatchRenameMaxFilesToScan)",
+        "Mensaje/badge de límite en la UI generado desde AppLimits (BatchRenameFilesLimitMessage)",
+        "Los archivos que superen el máximo se ignoran (Take en FileRenamer.GetAffectedFiles)",
+        "Escaneo recursivo con SearchOption.AllDirectories",
+        "Tarjeta premium si el escaneo se truncó y el renombrado terminó",
+        "AGENTS.md actualizado"
+      ],
+      "status": "done"
+    },
+    {
+      "id": 13,
+      "name": "menu_transparency",
+      "title": "Mejorar la transparencia del menú",
+      "description": "Fondo glass (Acrílico) con SystemBackdrop en MainWindow. El panel del menú queda ligeramente translúcido (NavigationViewPaneBackground #33000000 + borde transparente). Solo el menú; el contenido de las páginas mantiene su fondo sólido. Toca de glass, no transparente total.",
+      "acceptance": [
+        "Fondo Acrílico activado con SystemBackdrop (DesktopAcrylicBackdrop)",
+        "Panel del menú translúcido con toque de glass (sutil)",
+        "Contenido de páginas con fondo sólido (solo el menú)",
+        "No afecta la legibilidad de los ítems del menú",
+        "Build 0 errores"
+      ],
+      "status": "done"
+    },
+    {
+      "id": 14,
+      "name": "app_updates_checker_ui",
+      "title": "Sección para ver actualizaciones de la app",
+      "description": "Sección 'Actualizaciones' en la página Cuenta: muestra versión instalada vs disponible, badge de estado que se ilumina (verde al día / ámbar con actualización) y botón 'Buscar actualizaciones'. UpdateChecker está en MODO SIMULADO (IsSimulated=true, devuelve resultado fijo); la implementación real (repositorio/servidor) está documentada en comentario. El repo GitHub es privado, por eso la fuente real queda pendiente.",
+      "acceptance": [
+        "Sección visible para comprobar actualizaciones",
+        "Badge que se ilumina si hay una actualización disponible",
+        "Muestra la versión instalada y la versión disponible",
+        "UpdateChecker simulado con implementación real comentada",
+        "Build 0 errores"
+      ],
+      "status": "done"
+    },
+    {
+      "id": 15,
+      "name": "updates_check_on_startup",
+      "title": "Verificar actualizaciones al iniciar la app",
+      "description": "Consulta GitHub Releases en background al iniciar la app. Si hay versión nueva, muestra un dot de notificación en el ítem 'Cuenta' del menú. No bloquea el arranque (async fire-and-forget).",
+      "acceptance": [
+        "Consulta GitHub Releases al iniciar la app (background, no bloquea)",
+        "Compara versión instalada con la más reciente en GitHub",
+        "Dot de notificación (InfoBadge) visible en 'Cuenta' si hay update",
+        "Dot se oculta al revisar actualizaciones o al iniciar descarga",
+        "Build 0 errores"
+      ],
+      "status": "done"
+    },
+    {
+      "id": 16,
+      "name": "unique_user_id",
+      "title": "ID único de usuario al primer inicio",
+      "description": "ID anónimo (GUID) generado y persistido en %LOCALAPPDATA%\\Remove_Top\\install.json al primer inicio. Se reporta a Cloud Firestore (colección 'installs', documentId = installId, upsert con API key pública) en cada apertura: installId, installedAt, appVersion, launchCount (1, 2, 3...) y lastLaunchAt. Sin datos personales. Reglas de Firestore: allow create, update if request.auth == null.",
+      "acceptance": [
+        "ID único anónimo generado y persistido en el primer inicio",
+        "Se reporta a Firestore en cada apertura (installs/{installId})",
+        "launchCount se incrementa y lastLaunchAt se actualiza en cada inicio",
+        "Sin PII (sin correo, máquina, IP ni archivos)",
+        "Fire-and-forget: no bloquea el arranque y nunca lanza",
+        "Reglas de Firestore documentadas para la colección installs",
+        "Build 0 errores"
+      ],
+      "status": "done"
+    },
+    {
+      "id": 17,
+      "name": "active_users_tracking",
+      "title": "Seguimiento simple de usuarios activos",
+      "description": "Agregar un marcador de tiempo (time/heartbeat) para saber si los usuarios están activos. Debe ser muy simple para no afectar el inicio ni el rendimiento de la app.",
+      "acceptance": [
+        "Heartbeat simple y ligero",
+        "No afecta el inicio ni el rendimiento",
+        "Envía la actividad del usuario de forma periódica",
+        "No interfiere con el uso normal de la app"
+      ],
+      "status": "pending"
+    },
+    {
+      "id": 18,
+      "name": "center_app_header",
+      "title": "Centrar el encabezado 'Top Dj App'",
+      "description": "Encabezado/branding 'Top Dj App' centrado en el PaneHeader del menú con fuente profesional (Bahnschrift SemiBold).",
+      "acceptance": [
+        "El encabezado 'Top Dj App' queda centrado",
+        "Fuente profesional (Bahnschrift) solo para el texto de marca",
+        "No desalinea el resto del contenido",
+        "Build 0 errores"
+      ],
+      "status": "done"
+    },
+    {
+      "id": 19,
+      "name": "firebase_email_password_auth",
+      "title": "Autenticación Firebase (Email/Password)",
+      "description": "Autenticación real de Firebase con el proveedor Email/Password (paquete FirebaseAuthentication.net). Sin sesión, la página Cuenta muestra un formulario de login/registro; con sesión, el perfil y 'Cerrar sesión'. Flujos SignInWithEmailAndPasswordAsync / CreateUserWithEmailAndPasswordAsync. El refresh token se persiste cifrado por el SO en el Windows Credential Locker (SecureUserRepository : IUserRepository). La sesión se restaura al iniciar la app. Errores traducidos a mensajes amigables en español. (Reemplaza a la anterior google_login, descartada por el usuario.)",
+      "acceptance": [
+        "Paquete FirebaseAuthentication.net añadido al proyecto",
+        "Login real con correo/contraseña (SignInWithEmailAndPasswordAsync)",
+        "Registro real de cuenta (CreateUserWithEmailAndPasswordAsync)",
+        "Cerrar sesión borra el token guardado",
+        "Token persistido de forma segura (PasswordVault, no texto plano)",
+        "Sesión restaurada al iniciar la app",
+        "Mensajes de error amigables en español (nunca respuesta cruda)",
+        "Formulario login/registro con alternancia y Enter para enviar",
+        "Build 0 errores"
+      ],
+      "status": "done"
+    },
+    {
+      "id": 20,
+      "name": "windows_installer",
+      "title": "Ejecutable instalable para Windows",
+      "description": "Crear el ejecutable instalable de la app para Windows (instalador) que permita instalar la app en otras máquinas. Windows App SDK Runtime empaquetado con la app (WindowsAppSDKSelfContained=true). Instalador Velopack (OneDjApp-win-Setup.exe) generado con vpk pack.",
+      "acceptance": [
+        "Instalador Velopack generado (OneDjApp-win-Setup.exe, ~154 MB)",
+        "Windows App SDK Runtime empaquetado (WindowsAppSDKSelfContained=true)",
+        "El usuario final NO necesita instalar el Runtime aparte",
+        "Acceso directo / entrada en inicio (Desktop + StartMenuRoot)",
+        "Desinstalación limpia via Velopack"
+      ],
+      "status": "done"
+    },
+    {
+      "id": 21,
+      "name": "build_without_compression",
+      "title": "Compilar la app sin compresión",
+      "description": "Compilar/publicar la app sin compresión (p. ej. desactivar PublishReadyToRun/trimmimg o la compresión de binarios) para una salida simple y sin compresión.",
+      "acceptance": [
+        "Publicación sin compresión configurada",
+        "El ejecutable generado funciona sin dependencias externas de compresión",
+        "Build exitoso 0 errores"
+      ],
+      "status": "pending"
+    },
+    {
+      "id": 22,
+      "name": "header_icon_per_feature",
+      "title": "Icono en el encabezado de cada funcionalidad",
+      "description": "Icono representativo en el badge de marca (junto a 'Top Dj App') de cada página, coherente con el icono del ítem del menú: Normalización Speaker2, Renombrado Edit, Editar nombres Rename, Stems Mic, Duplicados Copy y Cuenta Person (ya lo tenía).",
+      "acceptance": [
+        "Cada página muestra un icono en su encabezado",
+        "El icono es representativo de la funcionalidad",
+        "Consistente con el icono del menú de cada página",
+        "No desalinea el encabezado"
+      ],
+      "status": "done"
+    },
+    {
+      "id": 23,
+      "name": "audio_previewer",
+      "title": "Previsualizador de audio en Duplicados",
+      "description": "Módulo reutilizable Features/AudioPreview (AudioPreviewPlayer con NAudio WaveOutEvent + MediaFoundationResampler, WaveformPeaks y WaveformView sin Win2D). Botón play en las filas de audio de las pestañas Exactos/Posibles que abre una tarjeta con forma de onda + scrub, Play/Pausa, Stop y reloj. No disponible en archivos no-audio ni en dañados. Se libera el archivo al detener/cerrar/borrar para no bloquear la eliminación.",
+      "acceptance": [
+        "Botón 'Previsualizar' solo en filas de audio de Exactos/Posibles (no dañados)",
+        "Tarjeta con forma de onda + scrub (arrastrar = adelantar/atrasar)",
+        "Transporte Play/Pausa y Stop + reloj posición/duración",
+        "Módulo Features/AudioPreview autocontenido y comentado",
+        "La reproducción se detiene y libera el archivo al resetear, eliminar, cerrar o cambiar de archivo",
+        "Build 0 errores"
+      ],
+      "status": "done"
+    },
+    {
+      "id": 24,
+      "name": "image_previewer",
+      "title": "Previsualizador de imágenes en Duplicados",
+      "description": "Módulo reutilizable Features/ImagePreview (ImagePreviewSupport con BitmapImage nativo + SvgImageSource, ImagePreviewView con Stretch Uniform sin zoom). Botón de preview unificado en las filas de Exactos/Posibles: icono Play para audio, Image para imágenes. Tarjeta con header (icono + nombre + cerrar), visor de 300 px y pie con dimensiones reales + tamaño en disco. Un solo preview activo a la vez (StopAllPreviews). No disponible en dañados. Se libera la fuente (Source = null) al resetear/cerrar/borrar para no bloquear el archivo.",
+      "acceptance": [
+        "Botón 'Previsualizar' unificado: icono Play (audio) / Image (imagen)",
+        "Visible solo si IsPreviewable (audio o imagen) en Exactos/Posibles, nunca en dañados",
+        "Tarjeta ImagePreviewSection con visor Stretch Uniform (sin zoom/pan)",
+        "Pie con dimensiones reales (0x0 'Vectorial (SVG)' en SVG) + tamaño en disco",
+        "Módulo Features/ImagePreview autocontenido (solo API nativa WinUI 3)",
+        "Un solo preview activo a la vez: abrir uno cierra el otro",
+        "Se libera la imagen (Source = null) al resetear, eliminar, cerrar o salir",
+        "Build 0 errores"
+      ],
+      "status": "done"
+    },
+    {
+      "id": 25,
+      "name": "duplicates_scanned_count",
+      "title": "Cantidad de archivos examinados en Duplicados",
+      "description": "El encabezado de la sección Resultados muestra cuántos archivos se examinaron (ScannedFilesText, bajo el título 'Resultados'). Si el escaneo se truncó (más de MaxFilesToScan) muestra 'Se examinaron los primeros N de M archivos'. Usa los campos _scannedFiles/_totalFound ya capturados del escaneo y se resetea con ResetResults.",
+      "acceptance": [
+        "Se muestra el número de archivos examinados tras el escaneo",
+        "Visible junto a los resultados (resumen o encabezado)",
+        "Se resetea al limpiar la página",
+        "Build 0 errores"
+      ],
+      "status": "done"
+    },
+    {
+      "id": 26,
+      "name": "account_suggestions_box",
+      "title": "Cuadro de sugerencias en Cuenta (solo logueado)",
+      "description": "Cuadro de sugerencias/feedback en la página Cuenta visible SOLO con sesión iniciada (AuthService.IsLoggedIn). Guarda cada sugerencia en Cloud Firestore vía REST oficial (FirebaseRestApi.AddSuggestionAsync, colección 'suggestions' con uid/email/message/createdAt, Authorization: Bearer idToken). TextBox con tope de 1000 caracteres (AppLimits.SuggestionsMaxLength) + contador, botón teal con ProgressRing, InfoBar de feedback y textos de título/subtítulo centralizados en AppLimits.",
+      "acceptance": [
+        "Cuadro de sugerencias visible SOLO cuando el usuario está logueado",
+        "Oculto cuando no hay sesión",
+        "Permite escribir y enviar la sugerencia (máx. 1000 caracteres con contador)",
+        "Envío a Cloud Firestore vía REST (FirebaseRestApi, sin paquetes nuevos)",
+        "Feedback visual de envío (InfoBar éxito/error) + ProgressRing",
+        "Textos y límite centralizados en AppLimits",
+        "Build 0 errores"
+      ],
+      "status": "done"
+    },
+    {
+      "id": 27,
+      "name": "strip_metadata",
+      "title": "Quitar metadatos y etiquetas de archivos",
+      "description": "Funcionalidad para eliminar metadatos y etiquetas (ID3 tags de audio, comentarios, información embebida) de los archivos de audio, dejándolos limpios de datos personales o superfluos.",
+      "acceptance": [
+        "Elimina etiquetas ID3/metadatos de archivos de audio",
+        "Procesa en lote (carpeta seleccionada)",
+        "Exporta/sobrescribe preservando el audio (no re-codifica)",
+        "Límite de archivos desde AppLimits",
+        "Build 0 errores"
+      ],
+      "status": "pending"
+    },
+    {
+      "id": 28,
+      "name": "batch_rename_premium_compose_tags",
+      "title": "Premium: Componer etiquetas en Renombrado Masivo",
+      "description": "En Renombrado Masivo, funcionalidad premium de 'Componer etiquetas': agregar etiquetas a las canciones en el nombre del archivo e incluso una mini imagen (carátula) que se incrusta en los archivos de audio.",
+      "acceptance": [
+        "Opciones premium de composición de etiquetas en Renombrado Masivo",
+        "Permite agregar etiquetas al nombre de la canción",
+        "Permite incrustar una mini imagen/carátula en los archivos de audio",
+        "Bloqueado/diferenciado para la versión gratuita (badge/tarjeta premium)",
+        "Build 0 errores"
+      ],
+      "status": "pending"
+    },
+    {
+      "id": 29,
+      "name": "email_verification_gate",
+      "title": "Gate de verificación de correo en Cuenta + auto-login",
+      "description": "Solo se admiten cuentas con correo verificado. El login devuelve LoginResult.RequiresEmailVerification si IsEmailVerified es false (el sign-in igual llena el campo vía getAccountInfo); el registro crea la cuenta, envía el correo de verificación y NO deja sesión activa (RegisterResult.EmailVerificationSent); se puede reenviar el enlace con SendVerificationEmailAsync (re-sign-in → sendOobCode VERIFY_EMAIL). El refresh token se conserva como 'pendiente' (ni el login sin verificar, ni el registro, ni el reenvío, ni la restauración lo borran) y el auto-login detecta la confirmación: CompleteVerificationAsync refresca el idToken con el token guardado, consulta getAccountInfo (FirebaseRestApi.IsEmailVerifiedAsync) y, si emailVerified es true, marca y persiste la UserInfo y abre la sesión. AccountPage lo invoca con un DispatcherTimer de 5 s (tope ~10 min) mientras hay verificación pendiente. Envío del correo con la REST API de Identity Toolkit (FirebaseRestApi.SendVerificationEmailAsync), porque el paquete v4 no lo expone. UI: panel ámbar de verificación con 'Reenviar enlace' y panel verde de éxito, sin textos de límite publicitarios.",
+      "acceptance": [
+        "Login de cuenta sin verificar NO abre sesión (RequiresEmailVerification)",
+        "Registro envía correo de verificación y no deja sesión activa",
+        "Botón 'Reenviar enlace de verificación' funcional (sendOobCode VERIFY_EMAIL)",
+        "El refresh token se conserva como 'pendiente' para permitir el auto-login",
+        "Auto-login tras confirmar el correo (polling getAccountInfo cada 5 s, sin deep link ni contraseña)",
+        "Restauración de sesión solo abre sesión verificada (pendiente queda sin sesión)",
+        "Panel ámbar (verificación pendiente) y panel verde (éxito) en la UI",
+        "Errores mapeados a mensajes amigables (incluida FirebaseApiException)",
+        "Build 0 errores"
+      ],
+      "status": "done"
+    },
+    {
+      "id": 30,
+      "name": "auto_register_on_first_login",
+      "title": "Auto-creación de cuenta desde el formulario de login",
+      "description": "Al ingresar credenciales por primera vez en el formulario de login (cuenta inexistente), la app crea la cuenta en Firebase automáticamente y envía de inmediato el correo de verificación (AuthService.LoginOrRegisterAsync). Como Google usa el mismo código INVALID_LOGIN_CREDENTIALS para correo inexistente y contraseña incorrecta, si el registro automático falla con EMAIL_EXISTS la cuenta ya existía y la contraseña era incorrecta (se muestra 'Correo o contraseña incorrectos.'). El resultado LoginResult.AccountCreated muestra el panel verde 'Correo de verificación enviado' y arranca el polling de auto-login.",
+      "acceptance": [
+        "Login con cuenta inexistente crea la cuenta y envía el correo de verificación",
+        "Login con contraseña incorrecta en cuenta existente muestra 'Correo o contraseña incorrectos.'",
+        "Panel verde 'Correo de verificación enviado' + auto-login al confirmar el correo",
+        "Errores de red/otros se propagan sin crear nada",
+        "Build 0 errores"
+      ],
+      "status": "done"
+    },
+    {
+      "id": 31,
+      "name": "update_notification_dot",
+      "title": "Dot de notificaciones en menú cuando hay actualización",
+      "description": "InfoBadge con Severity='Attention' en el ítem 'Cuenta' del NavigationView. Se muestra cuando el auto-check al iniciar detecta una versión nueva en GitHub. Se oculta cuando el usuario revisa las actualizaciones o inicia una descarga. Métodos públicos ShowUpdateDot()/HideUpdateDot() en MainWindow.Current para acceso desde páginas.",
+      "acceptance": [
+        "InfoBadge visible en el ítem 'Cuenta' del menú cuando hay update",
+        "Auto-check en background al iniciar la app (no bloquea)",
+        "Dot se oculta al hacer click en 'Buscar actualizaciones' y no hay update",
+        "Dot se oculta al iniciar descarga de actualización",
+        "Métodos públicos ShowUpdateDot/HideUpdateDot accesibles desde AccountPage",
+        "Build 0 errores"
+      ],
+      "status": "done"
+    },
+    {
+      "id": 32,
+      "name": "shared_drag_drop_controls",
+      "title": "Controles reutilizables de arrastre (DropTargetControl + FileSourceControl)",
+      "description": "Dos controles compartidos en Controls/ para todas las features: DropTargetControl (envuelve la página, overlay al arrastre, Notifies FilesDropped) y FileSourceControl (tarjeta de origen: carpeta/archivos + picker + Limpiar + tinte). Integrados en BatchRename, QuickRename, Normalization, VocalRemoval y Tags. Duplicados usa la versión original (BrowseButton + FolderPicker) tras reversión.",
+      "acceptance": [
+        "DropTargetControl: overlay oscuro al arrastre con título/subtítulo configurables",
+        "FileSourceControl: tarjeta de origen con picker, Limpiar y tinte al cargar",
+        "Ambos controles integrados en 5 features (no Duplicados)",
+        "DropTargetControl en la raíz de cada página con AccentColor propio",
+        "FileSourceControl reemplaza la tarjeta de carpeta original",
+        "Build 0 errores"
+      ],
+      "status": "done"
+    },
+    {
+      "id": 33,
+      "name": "account_support_card",
+      "title": "Tarjeta de Soporte en Cuenta (QR + WhatsApp)",
+      "description": "Tarjeta compacta al final de AccountPage con QR de soporte (Assets/SupportQr.jpeg) y botón a WhatsApp (wa.me/593982311600). Estilo glass neutro sobre la base de la app: LayerFillColorDefaultBrush, sombra ThemeShadow como recurso, velo superior y línea de luz, acento teal #00A88F, botón sólido teal. Placeholder con icono QrCode si falta la imagen (ImageFailed).",
+      "acceptance": [
+        "Tarjeta compacta centrada: QR 96px + 'Soporte' + botón WhatsApp",
+        "QR desde Assets/SupportQr.jpeg registrado como Content en el csproj",
+        "Placeholder visible si la imagen falta (SupportQrImage_Failed)",
+        "Glass neutro: sombra ThemeShadow (recurso) + velo + línea de luz, sin verdes",
+        "Build 0 errores"
+      ],
+      "status": "done"
+    },
+    {
+      "id": 34,
+      "name": "normalization_native_drag",
+      "title": "Arrastre nativo en Normalización (carpetas + canciones, acumula 50)",
+      "description": "Arrastre propio de la página sin DropTargetControl/FileSourceControl (analiza al cargar y necesita camino con timeout): Grid raíz con AllowDrop + overlay local ('Suelta para cargar', insignia FolderOpen #5B9BD5, timer anti-parpadeo 250 ms). Una sola carpeta sigue el camino manual idéntico (LoadFolderAsync); canciones sueltas se acumulan hasta AppLimits.NormalizationFreeLimitDisplay (50) sin repetir, con análisis incremental solo de las nuevas. Timeout 20 s por archivo + cancelación por bloque; Limpiar/Cancelar detienen lo en curso. Salida en OneDj_Normalized; aviso gratuito 'Versión gratuita: arrastra y analiza hasta 50 archivos'.",
+      "acceptance": [
+        "Overlay local con icono al arrastrar (muestra/oculta sin parpadeo)",
+        "Carpeta soltada = camino manual idéntico (Examinar)",
+        "Canciones sueltas se acumulan hasta 50, sin duplicados, análisis solo de nuevas",
+        "Timeout 20 s por archivo: el atascado queda en rojo como omitido",
+        "Limpiar/Cancelar interrumpen análisis y procesado en curso",
+        "Carpeta de salida OneDj_Normalized + texto gratuito de arrastre/50",
+        "Build 0 errores"
+      ],
+      "status": "done"
+    },
+    {
+      "id": 35,
+      "name": "normalization_preview_remove",
+      "title": "Normalización: previsualizador por fila + quitar con 'x'",
+      "description": "Botón play y botón 'x' (Dismiss) por fila en AnalysisListView; tarjeta PreviewSection reutilizando el módulo AudioPreview (onda 88 px + Play/Pausa/Stop + reloj + scrub). AnalysisResult guarda FilePath. La 'x' quita la canción de _analysisResults/_analysisAll/_looseFiles y Normalizar procesa la lista mostrada (ya no re-escanea la carpeta). Fix de carrera: valid se calcula con el array devuelto (backing _analysisAll), no con la colección UI; filas fallidas muestran '—' con tooltip del motivo; resumen 'N válidos · M con error'.",
+      "acceptance": [
+        "Play por fila abre el mini reproductor (un solo preview activo)",
+        "La 'x' quita la canción y Normalizar no la procesa",
+        "Sin carrera: Normalizar se habilita con archivos válidos reales",
+        "Filas fallidas muestran '—' + motivo en tooltip",
+        "Preview liberado al limpiar/procesar/quitar/salir",
+        "Build 0 errores"
+      ],
+      "status": "done"
+    },
+    {
+      "id": 36,
+      "name": "normalization_pro_mastering",
+      "title": "Masterización pro: LUFS + true-peak + clipper + dither (2 pasadas)",
+      "description": "Motor de masterización profesional para Hard Limiter y Comercial EDM. LoudnessMeter nuevo (K-weighting BS.1770-4, bloques 400 ms/75 % solape, gating -70/-10 LU) mide LUFS Integrated; ganancia por sonoridad en 2 pasadas (mide salida real y corrige, topes de seguridad). TruePeakLimiterSampleProvider con lookahead, detección true-peak 4x (Catmull-Rom), release adaptativo y enlace estéreo, techo -1.0 dBTP. SoftClipper previo, compresor estéreo-enlazado, front-end DC blocker + HPF 30 Hz, dither TPDF adaptado a la profundidad. Objetivos: Hard -10 LUFS, EDM -8.5 LUFS. Ligera intacta (pico). Resultado muestra Pico + LUFS.",
+      "acceptance": [
+        "LoudnessMeter K-weighting + gating mide LUFS Integrated",
+        "Ganancia por loudness a 2 pasadas clava Hard -10 / EDM -8.5 LUFS",
+        "TruePeakLimiter: lookahead + release adaptativo + enlace estéreo, techo -1.0 dBTP",
+        "SoftClipper + compresor enlazado + DC blocker + HPF 30 Hz + dither TPDF",
+        "EDM attack 22 ms (punch); Ligera sin cambios",
+        "Build 0 errores"
+      ],
+      "status": "done"
+    },
+    {
+      "id": 37,
+      "name": "account_update_popup",
+      "title": "Popup de actualización con rebote en Cuenta",
+      "description": "Al entrar a Cuenta con update pendiente (detectado por el auto-check), se eleva un popup con animación de rebote (BounceEase): icono Gift, '¡Tenemos una nueva actualización!' + versión. 'Descargar ahora' cierra e inicia la descarga directa (flujo refactorizado StartDownloadAsync); 'Ahora no'/velo lo cierra. Una vez por versión (_updatePopupShownFor). UpdateChecker expone HasPendingUpdate/PendingVersion.",
+      "acceptance": [
+        "Popup con rebote al entrar a Cuenta con update pendiente",
+        "Aceptar inicia la descarga directa (progreso + reinicio como hoy)",
+        "Una sola vez por versión; 'Ahora no' conserva dot y botón",
+        "Build 0 errores"
+      ],
+      "status": "done"
+    },
+    {
+      "id": 38,
+      "name": "duplicates_native_drag",
+      "title": "Duplicados: arrastre nativo de carpeta (solo carga la ruta)",
+      "description": "Arrastre propio sin DropTargetControl/FileSourceControl: Grid raíz con AllowDrop + overlay local ('Suelta para cargar', insignia Copy #E74C3C, timer anti-parpadeo 250 ms). Solo acepta una sola carpeta y sigue el camino manual (carga la ruta, limpia resultados, habilita Escanear); no auto-escanea. Archivos sueltos o varias carpetas muestran aviso en ScanStatusText. Ignora el drop durante escaneo/borrado. Try/catch GetStorageItemsAsync con App.Log.",
+      "acceptance": [
+        "Overlay local con acento #E74C3C + pista '…o arrastra aquí una carpeta.'",
+        "Una carpeta soltada carga la ruta (sin auto-escanear)",
+        "Archivos sueltos o varias carpetas muestran aviso, no cargan nada",
+        "Drop ignorado durante escaneo/borrado en curso",
+        "Build 0 errores"
+      ],
+      "status": "done"
+    },
+    {
+      "id": 39,
+      "name": "duplicates_dismiss_row",
+      "title": "Duplicados: quitar fila con 'x' (DismissCircle) en las 3 pestañas",
+      "description": "Botón DismissCircle al final de cada fila en Exactos, Posibles y Dañados (Tag=FilePath, tooltip 'Quitar de la lista'). DismissResultItem_Click busca el ítem en las 3 colecciones, desuscribe PropertyChanged, cierra el preview si era el archivo mostrado (audio o imagen) y lo remueve; refresca UpdateTabHeaders + UpdateSelectionSummary + UpdateUI. Solo quita de la lista, no toca el disco.",
+      "acceptance": [
+        "X circular al final de cada fila en las 3 pestañas",
+        "Quitar una fila actualiza contadores y resumen sin limpiar todo",
+        "Si era el archivo en preview, se cierra y libera primero",
+        "Guardia: no quita durante borrado en curso",
+        "Build 0 errores"
+      ],
+      "status": "done"
+    },
+    {
+      "id": 40,
+      "name": "normalization_preview_stop_icon",
+      "title": "Normalización: botón Stop visible + 'x' DismissCircle",
+      "description": "El botón Stop del mini reproductor no tenía Content (invisible aunque habilitado): se inicializa PreviewPlayButton (Play) y PreviewStopButton (Stop) en el constructor, mismo patrón que Duplicados. Además la 'x' de análisis cambia de Dismiss a DismissCircle para un acabado más profesional.",
+      "acceptance": [
+        "Preview muestra Play/Pausa y Stop junto al reloj",
+        "X de análisis con icono DismissCircle",
+        "Build 0 errores"
+      ],
+      "status": "done"
+    },
+    {
+      "id": 41,
+      "name": "youtube_downloader",
+      "title": "Descarga de YouTube + normalización encadenada",
+      "description": "Motor on-demand sin binarios en el instalador: Python embebido (firmado PSF) + wheels yt-dlp/yt-dlp-ejs de PyPI (evita el .exe de PyInstaller que marca el antivirus) + deno + ffmpeg LGPL en %LOCALAPPDATA%\\Remove_Top\\tools, con auto-update del wheel, anti zip-slip y borrado del MOTW. YtDlpService (python -m yt_dlp, ArgumentList, --newline, centinela after_move, -f bestaudio/best -x --audio-format wav, kill del árbol, salvaguarda del archivo reciente). Descarga y encadena AudioNormalizer (perfil fijo HardLimiter -1.0 dBFS); borra el WAV intermedio y deja solo OneDj_Normalized. Entrada por URLs o .txt arrastrado. Fix de ruta con espacios (centinela + salvaguarda). El instalador no crece (~60-100 KB de código); el motor ocupa ~528 MB on-demand.",
+      "acceptance": [
+        "El motor se aprovisiona a %LOCALAPPDATA% (el instalador no incluye binarios)",
+        "yt-dlp se usa como wheel de Python (no el .exe de PyInstaller) para evitar el antivirus",
+        "Auto-update del wheel comparando la versión de PyPI",
+        "Descarga -f bestaudio/best, convierte a WAV con ffmpeg y captura la ruta con centinela (admite espacios)",
+        "Normalización encadenada con borrado del WAV intermedio (conserva si falla)",
+        "Verificado con descarga real y con --simulate ante el bot-check",
+        "Máx. 20 enlaces por descarga (AppLimits.DownloaderMaxLinksPerBatch)",
+        "Sin tarjeta de cookies",
+        "Build 0 errores"
+      ],
+      "status": "done"
+    },
+    {
+      "id": 42,
+      "name": "downloader_error_popup",
+      "title": "Descarga: anti-bot verificado + popup de error con reintento",
+      "description": "YouTube exige proof-of-origin al cliente web (bot-check sin cookies). Verificado con --simulate: default/default,-web dan bot-check; tv,web_safari,mweb solo da format 18 (44 kbps); web_embedded da Opus 251 (~133 kbps) sin cookies. Se fuerza --extractor-args youtube:player_client=web_embedded,tv,web_safari,mweb + --sleep-requests 1. Popup de error (patrón de Cuenta: velo + tarjeta con BounceEase, icono Warning) al terminar con fallos o si el motor no queda listo; 'Intentar de nuevo' (RunFlowAsync compartido) reprocesa solo los enlaces en Error. DownloadErrorText traduce errores crudos a mensajes simples sin códigos (bot-check, red, no disponible, 403, formato); el detalle va a crash.log.",
+      "acceptance": [
+        "Estrategia anti-bot sin cookies verificada (web_embedded da Opus 251)",
+        "Popup con velo + rebote al terminar con errores reales",
+        "Botón 'Intentar de nuevo' reprocesa solo los fallidos",
+        "Mensajes simples sin códigos en filas y popup",
+        "Build 0 errores"
+      ],
+      "status": "done"
+    },
+    {
+      "id": 43,
+      "name": "downloader_ui_polish",
+      "title": "Descarga: UI azul marino unificada y simplificada",
+      "description": "Acento azul marino #19376D centralizado en Page.Resources (DownloaderAccentBrush/Soft/Light). Item de menú 'Descargar' con icono ArrowDownload en blanco (el azul no se veía en fondo oscuro). Botones de acción sólidos unificados (fondo marino, letras blancas) con hover blanco global (Button*PointerOver/Pressed en recursos); botón Pegar eliminado. Check 'Normalizar al descargar' arriba (perfil fijo, sin tarjeta de masterización); subtítulo del encabezado reducido a 12 px indicando la subcarpeta; InfoBar permanente eliminado (queda como aviso contextual solo ante advertencias/errores).",
+      "acceptance": [
+        "Acento #19376D en badge, botones, progreso, overlay y menú",
+        "Icono del menú en blanco, visible sobre fondo oscuro",
+        "Hover blanco unificado en los botones de acción",
+        "Check de normalización en la parte superior, sin selector de perfil",
+        "Sin tarjeta informativa permanente ni botón Pegar",
+        "Build 0 errores"
+      ],
+      "status": "done"
+    },
+    {
+      "id": 44,
+      "name": "downloader_antibot_pot",
+      "title": "Descarga: PO tokens bgutil + cascada anti-bot",
+      "description": "ToolManager aprovisiona el plugin bgutil-ytdlp-pot-provider (wheel PyPI) + server/ del mismo tag en GitHub + deno install on-demand (RunDenoInstall, idempotente, en Task.Run); versión conjunta en tools/bgutil/bgutil.version; deno mínimo 2.4.3 con re-descarga. YtDlpService: cadena web,web_embedded,tv,web_safari,mweb con PO tokens (parecen navegador real, sin cuentas), cascada tv,web_safari,mweb → android con pausa 8 s solo ante bot-check (edad excluida), --force-ipv4 --retries 5 --fragment-retries 5 --retry-sleep exp=1:20 --sleep-interval 2, caché propia (adiós --no-cache-dir), DENO_DIR/XDG_CACHE_HOME contenidos. DownloadErrorText: causas definitivas primero + región, embed, DRM, 429. Verificado con descarga real (token GVS generado, WAV 40 MB, reutilización de caché).",
+      "acceptance": [
+        "Proveedor bgutil aprovisionado on-demand con degradación elegante",
+        "PO token GVS generado para cliente web (verificado en log -v)",
+        "Cascada de reintento solo ante bot-check",
+        "Clasificación de errores por causa",
+        "Descarga real verificada de extremo a extremo"
+      ],
+      "status": "done"
+    },
+    {
+      "id": 45,
+      "name": "downloader_youtube_account",
+      "title": "Descarga: cuenta de YouTube opcional con WebView2",
+      "description": "YouTubeSession (perfil WebView2 aislado en webview-profile, detección por cookies SID/HSID/LOGIN_INFO, export Netscape a youtube_cookies.txt, frescura 14 días, Clear). YouTubeLoginDialog (WebView2 a accounts.google.com, autodetección cada 2 s, cierre solo; la contraseña nunca pasa por el código). YtDlpService: intento --cookies prioritario + cascada anónima si la sesión muere (IsDefinitiveFailure/IsSessionDead); flags UsedCookies/CookiesRejected. Tarjeta opcional en DownloaderPage (3 estados, textos en AppLimits) + sugerencia contextual ante fallos autenticables. OAuth de yt-dlp verificado muerto (no se integra). Sin Runtime WebView2 la tarjeta se oculta.",
+      "acceptance": [
+        "Login embebido con cierre automático al detectar sesión",
+        "cookies.txt generado y usado como intento prioritario",
+        "Sesión muerta marca caducada sin romper el lote",
+        "Todo opcional: sin cuenta funciona igual que antes"
+      ],
+      "status": "done"
+    },
+    {
+      "id": 46,
+      "name": "downloader_refinements",
+      "title": "Descarga: refinamientos (original, ubicación, URLs, popup)",
+      "description": "Check 'Conservar archivo original' (apagado por defecto; deshabilitado sin normalizar) + limpieza lo respeta. Un solo Limpiar (se eliminó ResetButton; ClearButton en barra final EndActionsSection visible en todos los cierres). Botón fantasma 'Abrir ubicación' (sin relleno, borde+texto acento) que abre en Explorador la carpeta final (OneDj_Normalized o destino). YouTubeUrlParser canonicaliza a watch?v=ID (fuera listas/radios/tiempos; fix youtu.be rechazado por falta en hosts). Verificación tolerante del archivo de salida (FindNewestOutput público como rescate ante tildes/emojis) + mensaje específico output-not-found + log OK/OUTPUT-NOT-FOUND. Popup de error centrado. Checks compactos en una fila. DuplicateScanner excluye carpetas OneDj_* (sin falsos duplicados).",
+      "acceptance": [
+        "Un solo botón Limpiar en todos los cierres",
+        "Abrir ubicación fantasma abre la carpeta final correcta",
+        "URL con lista/radio se canonicaliza y descarga",
+        "Archivo descargado con tildes/emojis entra a normalizar",
+        "Popup de error centrado",
+        "OneDj_* fuera del escáner de duplicados"
+      ],
+      "status": "done"
+    },
+    {
+      "id": 47,
+      "name": "downloader_pot_robustness",
+      "title": "Descarga: robustez del proveedor PO tokens + limpieza por ruta",
+      "description": "ToolManager.WarmUpBgUtilScript precalienta el script generador de PO tokens (deno run generate_once.ts --version, mismos args/entorno que el plugin) durante EnsureBgUtilAsync para que la primera descarga no supere el timeout de 15 s del plugin; idempotente y best-effort (timeout 2 min, nunca lanza); progreso reajustado. YtDlpService.RunOnceAsync recibe allowPotRetry: ante IsPotTimeout (generate_once + timed out) reintenta una vez tras 2 s con deno caliente. DownloaderPage: rescate de salida con attemptStartedAt sin margen (evita tomar el WAV de otra fila) y limpieza del WAV intermedio por ruta exacta del resultado (NormalizationResult.InputPath validada dentro de la carpeta destino), no por nombre. AudioNormalizer.NormalizationResult.InputPath nuevo campo.",
+      "acceptance": [
+        "Warm-up del generador ejecutado en el aprovisionamiento (idempotente, sin lanzar)",
+        "Reintento único ante timeout transitorio del PO provider",
+        "WAV intermedio borrado por ruta exacta, nunca por nombre",
+        "Rescate de salida limitado a archivos creados en el intento actual"
+      ],
+      "status": "done"
+    },
+    {
+      "id": 48,
+      "name": "document_previewer",
+      "title": "Duplicados: previsualizador de documentos",
+      "description": "Módulo Features/DocumentPreview/ sin dependencias nuevas: texto plano (.txt/.csv/.log/.md) y Office moderno (.docx/.xlsx/.pptx con extracción de texto vía System.IO.Compression + XmlReader) con scroll, y PDF renderizado con WebView2. Botón unificado con icono Document (DuplicateItem.IsDocument); legacy .doc/.xls/.ppt quedan con EyeOff. Tarjeta DocumentPreviewSection con pie de líneas + tamaño. Topes en AppLimits (256 KB / 3000 líneas). Un solo preview activo (StopAllPreviews).",
+      "acceptance": [
+        "Texto plano y Office moderno muestran contenido con scroll",
+        "PDF se renderiza con WebView2 (fallback si no hay Runtime)",
+        "Botón de fila con icono Document solo para tipos soportados",
+        "Lectura capada, FileShare.Read y catch amplio (nunca tumba la página)",
+        "Ciclo de vida integrado (cambiar preview/carpeta, borrar, Unloaded)"
+      ],
+      "status": "done"
+    },
+    {
+      "id": 49,
+      "name": "duplicates_clean_when_empty",
+      "title": "Duplicados: botón Limpiar cuando no hay duplicados",
+      "description": "Si el escaneo termina sin duplicados ni dañados, el botón principal pasa de 'Escanear duplicados' a 'Limpiar' (icono Broom) para soltar la carpeta de origen. Flag _noDuplicates (se activa al completar sin ítems, se limpia en ResetResults); ScanButton_Click ramifica a ResetAll; UpdateUI renderiza el estado. Sin cambios en XAML.",
+      "acceptance": [
+        "Sin resultados el botón muestra 'Limpiar' junto al check verde",
+        "Clic en Limpiar resetea ruta, resultados y estado inicial",
+        "Re-escaneo o cambio de carpeta restaura 'Escanear duplicados'",
+        "Cancelar durante el escaneo conserva prioridad"
+      ],
+      "status": "done"
+    },
+    {
+      "id": 50,
+      "name": "quickrename_add_pattern",
+      "title": "Edición Rápida: agregar patrón a los nombres",
+      "description": "Botón '+ Patrón' (Icon.Add) en el header que abre un popup (velo + tarjeta con BounceEase): input de texto máx. 15 caracteres (AppLimits.QuickRenameMaxPatternLength) + posición Inicio/Centro/Final + vista previa con la canción guía. El centro se inserta en límite entre palabras (índice palabras/2, nunca dentro de una palabra; 0-1 palabras equivale al final). Al aceptar pre-llena los nombres en la lista (reversible con Restaurar); lo definitivo es Aplicar cambios. Lógica pura en PatternInserter.cs.",
+      "acceptance": [
+        "Popup con input (MaxLength 15 + contador), 3 posiciones y preview en vivo",
+        "Inicio/Final con espacio; centro solo entre palabras",
+        "Aceptar pre-llena sin tocar disco; Restaurar lo revierte",
+        "Validación de vacío y caracteres inválidos con aviso en el popup",
+        "Botón deshabilitado sin lista o durante el proceso"
+      ],
+      "status": "done"
+    },
+    {
+      "id": 51,
+      "name": "quickrename_clean_button_placement",
+      "title": "Edición Rápida: Limpiar encima de Aplicar + lista de éxitos + Recargar",
+      "description": "Botón 'Limpiar' (CleanButton, fantasma) en la parte baja justo encima de Aplicar cambios; visible siempre que haya lista cargada (igual que el CleanButton de Duplicados, deshabilitado durante el proceso) y resetea ruta/lista/resultado. Lista de éxitos (viejo → nuevo, capada a 20 + 'y N más') + scroll a resultados al terminar. Botón 'Recargar' (ArrowClockwise) junto a Restaurar: relee del disco conservando ediciones pendientes y suelta filas sin archivo.",
+      "acceptance": [
+        "Limpiar visible con lista cargada, encima de Aplicar cambios",
+        "Deshabilitado durante el proceso (Cancelar cubre la cancelación)",
+        "Apply limpio muestra lista de cambios y baja la vista",
+        "Recargar conserva pendientes y avisa archivos desaparecidos",
+        "Fallo parcial deja Aplicar para reintentar"
+      ],
+      "status": "done"
+    },
+    {
+      "id": 52,
+      "name": "converter_voz",
+      "title": "Convertir Formatos: OGG/MPEG → WAV o MP3 320 estéreo con reducción de ruido",
+      "description": "Nueva página 'Convertir Formatos': convierte OGG/MPEG/MP3/WAV a WAV 16-bit o MP3 320 kbps, siempre estéreo 44.1 kHz. Reducción de ruido afftdn (highpass 80 + lowpass 15k + afftdn nf=-25 con tracking) si ffmpeg on-demand ya está, si no puerta de ruido managed. Mejora de voz: EQ presencia, de-esser, compresor 3:1 y sonoridad a -16 LUFS con techo -1.0 dBTP. Límite 50 archivos (AppLimits.ConverterMaxFilesToScan), salida en OneDj_Convertidos.",
+      "acceptance": [
+        "Salida seleccionable WAV o MP3 320, siempre estéreo 44.1 kHz",
+        "Quitar ruido con afftdn (ffmpeg) o gate (sin ffmpeg)",
+        "Mejorar voz con cadena propia (-16 LUFS, techo -1.0 dBTP)",
+        "Límite 50 archivos desde AppLimits",
+        "Cola con estados, preview del original y resumen con Pico/LUFS",
+        "Build 0 errores"
+      ],
+      "status": "done"
+    },
+    {
+      "id": 53,
+      "name": "quickrename_case_only_rename_fix",
+      "title": "Edición Rápida: rename solo-de-case en dos pasos (fix exFAT/FAT) + Capitalizar tras - y _",
+      "description": "QuickRenamer.MoveRespectingCase: si el destino solo difiere en mayúsculas/minúsculas, renombra en dos pasos vía un temporal con GUID (con rollback mejor-esfuerzo si falla el 2.º paso). En exFAT/FAT, File.Move Silenciosamente no cambia el case y aún devuelve éxito (bug del driver Windows), por eso la preview cambiaba pero el disco no (reporte: carpeta MUJERES de F: Musik, exFAT, 325 .mp3). NTFS sigue con un solo paso. Además, TitleCaseBase (Capitalizar Palabras) capitaliza la letra tras cada '-' y '_', porque ToTitleCase solo corta por espacios (DANI-FLOW → Dani-Flow).",
+      "acceptance": [
+        "Case-only rename sí cambia el nombre en disco en exFAT/FAT (dos pasos)",
+        "Los renombres no-case siguen con un solo File.Move",
+        "Capitalizar Palabras capitaliza tras '-' y '_'",
+        "Rollback al nombre original si falla el 2.º paso"
+      ],
+      "status": "done"
+    },
+    {
+      "id": 54,
+      "name": "organizer_page",
+      "title": "Organizar: reproduce una carpeta y mueve canciones a 7 slots de carpetas (historial + deshacer)",
+      "description": "Nueva página Features/Organizer/ (Tag 'organize', acento #E84393, icono FolderArrowRight, después de Convertir formatos). Contenido dentro de ScrollViewer (patrón de todas las páginas) para que la lista/reproductor nunca queden colapsados con la ventana pequeña. FileSourceControl no recursivo con AppLimits.OrganizerMaxFilesToScan=1000 sin badge de versión gratuita; lista paginada de 10 (SongPager) con play (AudioPlayerBar reutilizable arriba, transporte+scrub+avanzo automático vía SyncPlaylist/TrackIndexChanged; el reproductor es visible mientras haya canciones) — el clic en cualquier parte de la fila reproduce (IsItemClickEnabled + SongList_ItemClick → PlaySongAsync, igual que el ▶) — y 'x' que envía a la Papelera (RecycleBinHelper) con confirmación en Flyout 2 s. Clic derecho en una canción → 'Renombrar' abre un popup (velo+tarjeta con BounceEase, patrón Descargas; solo se edita la base del nombre y la extensión queda fija) que guarda en disco vía OrganizerService.RenameAsync (MoveRespectingCase: dos pasos vía temporal para renombres solo-de-case en exFAT/FAT) y actualiza MoveJournal.RenameFile para que el 'deshacer' siga encontrando el archivo. Riel derecho fijo de 300 px con 7 FolderSlot verticales (OrganizerMaxFolderSlots=7, INPC, x:Bind OneWay): clic = FolderPicker persistido en %LOCALAPPDATA%\\Remove_Top\\organizer_slots.json (FolderSlotsStore, tolerante a JSON de 10 de versiones previas), 'x' y 'Limpiar todas' solo olvidan rutas; arrastrar una fila al slot la mueve (OrganizerService.MoveAsync: File.Move mismo volumen, copia+borrado con rollback entre volúmenes) registrando MoveRecord en MoveJournal (historial por slot, solo sesión, máx. 20 en el menú); clic derecho abre el historial con 'Deshacer último movimiento' (UndoMoveAsync: recrea carpeta, reinserta en OriginIndex). Estados vía TeachingTip flotante arriba-derecha 2 s con color por severidad. Código en OrganizerPage.xaml.cs + Slots.cs + Delete.cs + Rename.cs (parciales <400 líneas), servicio sin UI, lógica pura en SongPager/MoveJournal. AppLimits suma Organizer* y textos PageTitle/Subtitle.",
+      "acceptance": [
+        "La página carga sin errores (F5) y aparece el menú Organizar entre Convertir formatos y Cuenta",
+        "Elegir carpeta lista sus audios paginados de 10 con contador y paginación ◀ ▶",
+        "▶ reproduce con la barra superior y el avanzo automático cambia de pista resaltando la fila",
+        "✕ envía la canción a la Papelera de Windows y la quita de la lista",
+        "Arrastrar una canción a un slot con carpeta mueve el archivo y lo registra en el historial",
+        "Clic derecho en el slot muestra el historial y 'Deshacer' devuelve el archivo a su ubicación original",
+        "La lista de canciones se ve con la ventana pequeña (contenido con ScrollViewer) y el reproductor es visible mientras haya canciones (se colapsa cuando la lista queda vacía; sin auto-scroll: la vista se queda en la lista)",
+        "Clic en cualquier parte de la fila de la lista reproduce la canción (igual que el ▶)",
+        "Los 7 slots de carpetas destino aparecen en el riel derecho fijo (300 px) como filas verticales completos",
+        "Las 7 carpetas persisten tras reiniciar la app; el historial no (solo sesión)",
+        "'Limpiar todas' y 'x' quitan carpetas sin tocar ningún archivo",
+        "Sin badge 'Versión Gratuita' ni textos de límite de marketing en la página",
+        "build verificado (-p:Platform=x64) sin errores de compilacion/XAML",
+        "Borrar una cancion muestra confirmacion en Flyout (Borrar rojo/Cancelar) que se cierra sola a los 2 s = cancelar",
+        "Los estados (borrar/mover/deshacer/errores) se muestran en un TeachingTip compacto flotante arriba a la derecha que se cierra solo a los 2 s, con color de fondo y borde por severidad (verde/rojo/ambar/azul)",
+        "Cada fila de la lista se ve como cajita con borde fino; el reproductor no muestra icono de nota y el seek responde al soltar el pulgar (sin saltos)",
+        "Clic derecho en una canción muestra un menú con 'Renombrar' que abre un popup (velo+tarjeta con rebote, acento rosa) con el nombre editable y la extensión fija",
+        "Al guardar, el archivo se renombra en disco (incluye renombres solo-de-case vía dos pasos para exFAT/FAT); Enter guarda y Escape/velo cancelan",
+        "El historial de movimientos del slot actualiza CurrentPath tras un renombrado (el 'deshacer' sigue encontrando el archivo)",
+        "Al cambiar de pista (avanzo automático o Siguiente/Anterior) se refresca la habilitación de ◀ ▶ (UpdateUi tras TrackIndexChanged)",
+        "Origen recursivo (ScanRecursive=True): incluye subcarpetas con tope 1.000; el hint 'Arrastra aquí' de la tarjeta Origen se oculta al cargar archivos y vuelve con 'Limpiar'",
+        "Toast de estados (TeachingTip 2 s, arriba-derecha) con icono FontIconSource por acción: glifos Segoe Fluent verificados por doc de Microsoft (severidad E73E/E711/E7BA/E946; mover E8DE, papelera E74D, renombrar E8AC, deshacer E7A7, carpeta E8B7), letra 11 y mensajes genéricos sin nombres de archivo",
+        "Clic en la fila que ya suena pausa/reanuda (TogglePlayPause) y el icono de la fila alterna ▶/Pausa (SongItem.IsPlaying INPC + PlaybackStateChanged del AudioPlayerBar con guard _lastPlaying)",
+        "Fix del salto al cambiar de pista: la fila se repinta in-place (RefreshPlayingUi, ItemsSource en la misma página) sin reconstruir la lista"
+      ],
+      "status": "done"
+    }
   ]
- },
- "features": [
-  {
-   "id": 1,
-   "name": "normalization",
-   "title": "Normalización de audio",
-   "description": "Ajusta el nivel de pico a un dBFS objetivo con NAudio, masterización ligera y exporta a WAV. Incluye corrección ortográfica automática de nombres (tildes), limpieza de paréntesis/corchetes, eliminación de palabras clave (audio/video/oficial) y Title Case.",
-   "acceptance": [
-    "Normaliza archivos de audio a dBFS objetivo",
-    "Masterización ligera: paso alto → EQ → compresor → limitador",
-    "SpanishNameCorrector corrige tildes con diccionario local",
-    "CleanOutputName elimina paréntesis, palabras clave y aplica Title Case",
-    "Omite archivos ya procesados (verificación dual: nombre original + corregido)",
-    "Botón 'Cancelar y empezar de nuevo' tras el análisis",
-    "InfoBar con límites desde AppLimits"
-   ],
-   "status": "done"
-  },
-  {
-   "id": 2,
-   "name": "batch_rename",
-   "title": "Renombrado masivo",
-   "description": "Elimina texto específico de los nombres de archivos en lote. API de IA unificada a TopRemixServerApiClient con endpoint configurable. Botón Cancelar para resetear.",
-   "acceptance": [
-    "Elimina patrones de texto de nombres de archivos",
-    "Persiste hasta 30 patrones en patterns.json",
-    "API client unificado (TopRemixServerApiClient)",
-    "Botón 'Limpiar' conservando patrones",
-    "Botón 'Cancelar' centrado para resetear página",
-    "Botones se ocultan tras mostrar resultados",
-    "Badge 'Versión Gratuita' con límites desde AppLimits"
-   ],
-   "status": "done"
-  },
-  {
-   "id": 3,
-   "name": "quick_rename",
-   "title": "Edición rápida de nombres",
-   "description": "Lista .mp3/.wav de la carpeta (recursivo, incluye subcarpetas) y permite editar nombres inline (incluye extensión). Tope de 1000 archivos, badge 'Versión Gratuita', marca www.top-remix.com y botón 'Limpiar'. Sin funcionalidad de IA. Reorden de partes: chips arrastrables horizontales, unión con doble clic, separación con clic derecho, deshacer, vista previa de 10 archivos y canción guía seleccionable.",
-   "acceptance": [
-    "Lista archivos de audio de la carpeta (recursivo, incluye subcarpetas)",
-    "Edición inline de nombres con File.Move",
-    "Tope de 1000 archivos desde AppLimits.QuickRenameMaxFilesToScan",
-    "Badge 'Versión Gratuita' + mensaje de límite (AppLimits.QuickRenameLimitMessage)",
-    "Marca www.top-remix.com centrada en la línea de 'Nombres editables'",
-    "Botón 'Limpiar' al final de los resultados",
-    "Al terminar muestra una etiqueta con cuántos archivos se renombraron y recarga la lista",
-    "Sin barra de progreso ni lista de resultados",
-    "Sin dependencias de IA",
-    "Reorden de partes: separador guion/espacio, chips arrastrables horizontales",
-    "Unir bloques con doble clic (fuente→destino) y separar con clic derecho (espacio)",
-    "Botón deshacer del último cambio (unión, separación o reorden)",
-    "Vista previa en vivo de los primeros 10 archivos",
-    "Canción guía por checkbox (selección única) usando LoadedName",
-    "Reporte de fallos por archivo en la aplicación de cambios",
-    "Badge '✓ Cambios aplicados' (verde; 'Cancelado' en ámbar) + scroll a la tarjeta de resultados al terminar; fix de carrera: Source.SetEnabled(true) en el finally ANTES de bajar _isProcessing, para que su StateChanged no colapse la tarjeta recién mostrada"
-   ],
-   "status": "done"
-  },
-  {
-   "id": 4,
-   "name": "vocal_removal",
-   "title": "Extracción de stems",
-   "description": "Separa voz del instrumental usando modelo ONNX (HT-Demucs FT). Exporta vocal mono.",
-   "acceptance": [
-    "Separación de voz con modelo ONNX",
-    "Exporta vocal mono a RemoveTop_Vocals",
-    "Máximo 5 canciones estéreo por lote",
-    "Modelo descargado desde HuggingFace"
-   ],
-   "status": "done"
-  },
-  {
-   "id": 5,
-   "name": "duplicate_removal",
-   "title": "Eliminación de duplicados",
-   "description": "Escaneo recursivo con pipeline: nombre normalizado → nombre contenido (subconjunto) → hash SHA-256 → palabra clave. Detección difusa '1 letra'. Extensión de múltiples capas. Eliminación a Papelera o definitiva.",
-   "acceptance": [
-    "Pipeline de detección por prioridad (5 fases)",
-    "Nombre contenido: subconjunto de palabras (SubsetNameDetector)",
-    "StripAllExtensions: fix extensiones múltiples (.mp3.vdjstems)",
-    "Detección difusa '1 letra de diferencia'",
-    "Verificación por duración de audio (incluido SubsetMatch)",
-    "Eliminación a Papelera de Windows o borrado definitivo",
-    "Detección de archivos dañados (< 6 KB)",
-    "Icono check verde cuando no hay duplicados",
-    "Botones de acciones centrados",
-    "Botón 'Limpiar' al final",
-    "Tras una eliminación con éxito solo quedan los resultados y 'Limpiar' (se ocultan Origen, Escaneo y el TabView); 'Limpiar' o una carpeta nueva restauran el estado inicial vía ResetResults"
-   ],
-   "status": "done"
-  },
-  {
-   "id": 6,
-   "name": "ui_icons_and_text",
-   "title": "Iconos en botones y mejora de texto",
-   "description": "Agregar iconos FluentIcons a los botones principales de cada funcionalidad y mejorar los textos descriptivos para mejor experiencia de usuario.",
-   "acceptance": [
-    "Botones principales con iconos FluentIcons",
-    "Textos descriptivos claros en cada sección",
-    "Consistencia visual en todas las páginas"
-   ],
-   "status": "pending"
-  },
-  {
-   "id": 7,
-   "name": "usage_metrics",
-   "title": "Funcionalidad Uso (Métricas)",
-   "description": "Se intentó integrar en la página Cuenta (UsageTracker + usage.json + tiempo por página + contadores de operaciones), pero el usuario la DESCARTÓ: se eliminó todo lo relacionado con estadísticas de uso (UI, servicio y wiring). La página Cuenta quedó solo con Perfil y Actualizaciones. Pendiente de decidir si se retoma con otro enfoque.",
-   "acceptance": [
-    "Bloque 'Estadísticas de uso' eliminado de la página Cuenta",
-    "UsageTracker, usage.json y sus wiring eliminados (sin código residual)",
-    "Página Cuenta conserva Perfil y Actualizaciones",
-    "Build 0 errores"
-   ],
-   "status": "pending"
-  },
-  {
-   "id": 8,
-   "name": "rename_app",
-   "title": "Cambiar nombre a 'Top Dj App'",
-   "description": "App renombrada a 'Top Dj App' en título de ventana, menú y badges de las 5 páginas. Identidad y textos de marca centralizados en AppLimits (AppName, AppSubtitle, AppBrandSite, AppDataFolderName). Ejecutable TopDjApp.exe. Carpeta de datos %LOCALAPPDATA%\\Remove_Top conservada. www.top-remix.com sin cambios.",
-   "acceptance": [
-    "Título de ventana principal: 'Top Dj App'",
-    "Menú y badges de marca usan AppLimits.AppName",
-    "Subtítulo del menú editable desde AppLimits.AppSubtitle",
-    "www.top-remix.com centralizado en AppLimits.AppBrandSite (sin cambiar el dominio)",
-    "Nombre del ejecutable cambiado a TopDjApp.exe",
-    "Carpeta de datos %LOCALAPPDATA%\\Remove_Top conservada (AppDataFolderName)",
-    "AGENTS.md actualizado con el nuevo nombre"
-   ],
-   "status": "done"
-  },
-  {
-   "id": 9,
-   "name": "app_icons",
-   "title": "Iconos de la aplicación",
-   "description": "Diseñar e integrar iconos oficiales de la app (logo, icono de tarea, icono de ventana).",
-   "acceptance": [
-    "Logo de la app en el header de cada página",
-    "Icono de tarea (taskbar) personalizado",
-    "Icono de ventana (title bar) personalizado",
-    "Formatos: .ico, .png (diferentes tamaños)"
-   ],
-   "status": "pending"
-  },
-  {
-   "id": 10,
-   "name": "ai_server_connection",
-   "title": "Conexión al servidor de IA",
-   "description": "Integrar la conexión real al servidor de IA (TopRemix) para sugerencias de patrones y corrección de nombres. Configurar endpoint, modelo y API key.",
-   "acceptance": [
-    "TopRemixServerApiClient conecta al endpoint real",
-    "API key configurada y funcionando",
-    "Sugerencias de patrones desde el servidor",
-    "Corrección de nombres con IA (opcional)",
-    "Manejo de errores de conexión"
-   ],
-   "status": "pending"
-  },
-  {
-   "id": 11,
-   "name": "normalization_cancel_loading",
-   "title": "Botón cancelar al cargar archivos (Normalización)",
-   "description": "El botón CancelButton de Normalización actúa como 'Cancelar' (icono Dismiss) mientras se analizan los archivos: visible desde que comienza el análisis, cancela la tarea (CancellationToken) y resetea la página al estado inicial mostrando 'Análisis cancelado. Selecciona una carpeta para volver a empezar.' Al terminar el análisis vuelve a 'Limpiar' (icono Broom). El escaneo deshabilita BrowseButton para evitar análisis simultáneos.",
-   "acceptance": [
-    "Botón cancelar visible durante el análisis/escaneo de archivos",
-    "Cancela el análisis en curso y resetea la página al estado inicial",
-    "Consistente con el patrón de cancelación del resto de features"
-   ],
-   "status": "done"
-  },
-  {
-   "id": 12,
-   "name": "batch_rename_max_files",
-   "title": "Máximo de 1000 canciones en Renombrado Masivo",
-   "description": "Máximo de 1000 archivos/canciones en el Renombrado Masivo con el límite y los textos de UI centralizados en AppLimits. Escaneo recursivo (incluye subcarpetas). Si la carpeta supera el máximo y el renombrado termina, aparece la tarjeta premium (mismo patrón que DuplicateRemoval).",
-   "acceptance": [
-    "Límite real de 1000 archivos en BatchRename (AppLimits.BatchRenameMaxFilesToScan)",
-    "Mensaje/badge de límite en la UI generado desde AppLimits (BatchRenameFilesLimitMessage)",
-    "Los archivos que superen el máximo se ignoran (Take en FileRenamer.GetAffectedFiles)",
-    "Escaneo recursivo con SearchOption.AllDirectories",
-    "Tarjeta premium si el escaneo se truncó y el renombrado terminó",
-    "AGENTS.md actualizado"
-   ],
-   "status": "done"
-  },
-  {
-   "id": 13,
-   "name": "menu_transparency",
-   "title": "Mejorar la transparencia del menú",
-   "description": "Fondo glass (Acrílico) con SystemBackdrop en MainWindow. El panel del menú queda ligeramente translúcido (NavigationViewPaneBackground #33000000 + borde transparente). Solo el menú; el contenido de las páginas mantiene su fondo sólido. Toca de glass, no transparente total.",
-   "acceptance": [
-    "Fondo Acrílico activado con SystemBackdrop (DesktopAcrylicBackdrop)",
-    "Panel del menú translúcido con toque de glass (sutil)",
-    "Contenido de páginas con fondo sólido (solo el menú)",
-    "No afecta la legibilidad de los ítems del menú",
-    "Build 0 errores"
-   ],
-   "status": "done"
-  },
-  {
-   "id": 14,
-   "name": "app_updates_checker_ui",
-   "title": "Sección para ver actualizaciones de la app",
-   "description": "Sección 'Actualizaciones' en la página Cuenta: muestra versión instalada vs disponible, badge de estado que se ilumina (verde al día / ámbar con actualización) y botón 'Buscar actualizaciones'. UpdateChecker está en MODO SIMULADO (IsSimulated=true, devuelve resultado fijo); la implementación real (repositorio/servidor) está documentada en comentario. El repo GitHub es privado, por eso la fuente real queda pendiente.",
-   "acceptance": [
-    "Sección visible para comprobar actualizaciones",
-    "Badge que se ilumina si hay una actualización disponible",
-    "Muestra la versión instalada y la versión disponible",
-    "UpdateChecker simulado con implementación real comentada",
-    "Build 0 errores"
-   ],
-   "status": "done"
-  },
-  {
-   "id": 15,
-   "name": "updates_check_on_startup",
-   "title": "Verificar actualizaciones al iniciar la app",
-   "description": "Consulta GitHub Releases en background al iniciar la app. Si hay versión nueva, muestra un dot de notificación en el ítem 'Cuenta' del menú. No bloquea el arranque (async fire-and-forget).",
-   "acceptance": [
-    "Consulta GitHub Releases al iniciar la app (background, no bloquea)",
-    "Compara versión instalada con la más reciente en GitHub",
-    "Dot de notificación (InfoBadge) visible en 'Cuenta' si hay update",
-    "Dot se oculta al revisar actualizaciones o al iniciar descarga",
-    "Build 0 errores"
-   ],
-   "status": "done"
-  },
-  {
-   "id": 16,
-   "name": "unique_user_id",
-   "title": "ID único de usuario al primer inicio",
-   "description": "ID anónimo (GUID) generado y persistido en %LOCALAPPDATA%\\Remove_Top\\install.json al primer inicio. Se reporta a Cloud Firestore (colección 'installs', documentId = installId, upsert con API key pública) en cada apertura: installId, installedAt, appVersion, launchCount (1, 2, 3...) y lastLaunchAt. Sin datos personales. Reglas de Firestore: allow create, update if request.auth == null.",
-   "acceptance": [
-    "ID único anónimo generado y persistido en el primer inicio",
-    "Se reporta a Firestore en cada apertura (installs/{installId})",
-    "launchCount se incrementa y lastLaunchAt se actualiza en cada inicio",
-    "Sin PII (sin correo, máquina, IP ni archivos)",
-    "Fire-and-forget: no bloquea el arranque y nunca lanza",
-    "Reglas de Firestore documentadas para la colección installs",
-    "Build 0 errores"
-   ],
-   "status": "done"
-  },
-  {
-   "id": 17,
-   "name": "active_users_tracking",
-   "title": "Seguimiento simple de usuarios activos",
-   "description": "Agregar un marcador de tiempo (time/heartbeat) para saber si los usuarios están activos. Debe ser muy simple para no afectar el inicio ni el rendimiento de la app.",
-   "acceptance": [
-    "Heartbeat simple y ligero",
-    "No afecta el inicio ni el rendimiento",
-    "Envía la actividad del usuario de forma periódica",
-    "No interfiere con el uso normal de la app"
-   ],
-   "status": "pending"
-  },
-  {
-   "id": 18,
-   "name": "center_app_header",
-   "title": "Centrar el encabezado 'Top Dj App'",
-   "description": "Encabezado/branding 'Top Dj App' centrado en el PaneHeader del menú con fuente profesional (Bahnschrift SemiBold).",
-   "acceptance": [
-    "El encabezado 'Top Dj App' queda centrado",
-    "Fuente profesional (Bahnschrift) solo para el texto de marca",
-    "No desalinea el resto del contenido",
-    "Build 0 errores"
-   ],
-   "status": "done"
-  },
-  {
-   "id": 19,
-   "name": "firebase_email_password_auth",
-   "title": "Autenticación Firebase (Email/Password)",
-   "description": "Autenticación real de Firebase con el proveedor Email/Password (paquete FirebaseAuthentication.net). Sin sesión, la página Cuenta muestra un formulario de login/registro; con sesión, el perfil y 'Cerrar sesión'. Flujos SignInWithEmailAndPasswordAsync / CreateUserWithEmailAndPasswordAsync. El refresh token se persiste cifrado por el SO en el Windows Credential Locker (SecureUserRepository : IUserRepository). La sesión se restaura al iniciar la app. Errores traducidos a mensajes amigables en español. (Reemplaza a la anterior google_login, descartada por el usuario.)",
-   "acceptance": [
-    "Paquete FirebaseAuthentication.net añadido al proyecto",
-    "Login real con correo/contraseña (SignInWithEmailAndPasswordAsync)",
-    "Registro real de cuenta (CreateUserWithEmailAndPasswordAsync)",
-    "Cerrar sesión borra el token guardado",
-    "Token persistido de forma segura (PasswordVault, no texto plano)",
-    "Sesión restaurada al iniciar la app",
-    "Mensajes de error amigables en español (nunca respuesta cruda)",
-    "Formulario login/registro con alternancia y Enter para enviar",
-    "Build 0 errores"
-   ],
-   "status": "done"
-  },
-  {
-   "id": 20,
-   "name": "windows_installer",
-   "title": "Ejecutable instalable para Windows",
-   "description": "Crear el ejecutable instalable de la app para Windows (instalador) que permita instalar la app en otras máquinas. Windows App SDK Runtime empaquetado con la app (WindowsAppSDKSelfContained=true). Instalador Velopack (OneDjApp-win-Setup.exe) generado con vpk pack.",
-   "acceptance": [
-    "Instalador Velopack generado (OneDjApp-win-Setup.exe, ~154 MB)",
-    "Windows App SDK Runtime empaquetado (WindowsAppSDKSelfContained=true)",
-    "El usuario final NO necesita instalar el Runtime aparte",
-    "Acceso directo / entrada en inicio (Desktop + StartMenuRoot)",
-    "Desinstalación limpia via Velopack"
-   ],
-   "status": "done"
-  },
-  {
-   "id": 21,
-   "name": "build_without_compression",
-   "title": "Compilar la app sin compresión",
-   "description": "Compilar/publicar la app sin compresión (p. ej. desactivar PublishReadyToRun/trimmimg o la compresión de binarios) para una salida simple y sin compresión.",
-   "acceptance": [
-    "Publicación sin compresión configurada",
-    "El ejecutable generado funciona sin dependencias externas de compresión",
-    "Build exitoso 0 errores"
-   ],
-   "status": "pending"
-  },
-  {
-   "id": 22,
-   "name": "header_icon_per_feature",
-   "title": "Icono en el encabezado de cada funcionalidad",
-   "description": "Icono representativo en el badge de marca (junto a 'Top Dj App') de cada página, coherente con el icono del ítem del menú: Normalización Speaker2, Renombrado Edit, Editar nombres Rename, Stems Mic, Duplicados Copy y Cuenta Person (ya lo tenía).",
-   "acceptance": [
-    "Cada página muestra un icono en su encabezado",
-    "El icono es representativo de la funcionalidad",
-    "Consistente con el icono del menú de cada página",
-    "No desalinea el encabezado"
-   ],
-   "status": "done"
-  },
-  {
-   "id": 23,
-   "name": "audio_previewer",
-   "title": "Previsualizador de audio en Duplicados",
-   "description": "Módulo reutilizable Features/AudioPreview (AudioPreviewPlayer con NAudio WaveOutEvent + MediaFoundationResampler, WaveformPeaks y WaveformView sin Win2D). Botón play en las filas de audio de las pestañas Exactos/Posibles que abre una tarjeta con forma de onda + scrub, Play/Pausa, Stop y reloj. No disponible en archivos no-audio ni en dañados. Se libera el archivo al detener/cerrar/borrar para no bloquear la eliminación.",
-   "acceptance": [
-    "Botón 'Previsualizar' solo en filas de audio de Exactos/Posibles (no dañados)",
-    "Tarjeta con forma de onda + scrub (arrastrar = adelantar/atrasar)",
-    "Transporte Play/Pausa y Stop + reloj posición/duración",
-    "Módulo Features/AudioPreview autocontenido y comentado",
-    "La reproducción se detiene y libera el archivo al resetear, eliminar, cerrar o cambiar de archivo",
-    "Build 0 errores"
-   ],
-   "status": "done"
-  },
-  {
-   "id": 24,
-   "name": "image_previewer",
-   "title": "Previsualizador de imágenes en Duplicados",
-   "description": "Módulo reutilizable Features/ImagePreview (ImagePreviewSupport con BitmapImage nativo + SvgImageSource, ImagePreviewView con Stretch Uniform sin zoom). Botón de preview unificado en las filas de Exactos/Posibles: icono Play para audio, Image para imágenes. Tarjeta con header (icono + nombre + cerrar), visor de 300 px y pie con dimensiones reales + tamaño en disco. Un solo preview activo a la vez (StopAllPreviews). No disponible en dañados. Se libera la fuente (Source = null) al resetear/cerrar/borrar para no bloquear el archivo.",
-   "acceptance": [
-    "Botón 'Previsualizar' unificado: icono Play (audio) / Image (imagen)",
-    "Visible solo si IsPreviewable (audio o imagen) en Exactos/Posibles, nunca en dañados",
-    "Tarjeta ImagePreviewSection con visor Stretch Uniform (sin zoom/pan)",
-    "Pie con dimensiones reales (0x0 'Vectorial (SVG)' en SVG) + tamaño en disco",
-    "Módulo Features/ImagePreview autocontenido (solo API nativa WinUI 3)",
-    "Un solo preview activo a la vez: abrir uno cierra el otro",
-    "Se libera la imagen (Source = null) al resetear, eliminar, cerrar o salir",
-    "Build 0 errores"
-   ],
-   "status": "done"
-  },
-  {
-   "id": 25,
-   "name": "duplicates_scanned_count",
-   "title": "Cantidad de archivos examinados en Duplicados",
-   "description": "El encabezado de la sección Resultados muestra cuántos archivos se examinaron (ScannedFilesText, bajo el título 'Resultados'). Si el escaneo se truncó (más de MaxFilesToScan) muestra 'Se examinaron los primeros N de M archivos'. Usa los campos _scannedFiles/_totalFound ya capturados del escaneo y se resetea con ResetResults.",
-   "acceptance": [
-    "Se muestra el número de archivos examinados tras el escaneo",
-    "Visible junto a los resultados (resumen o encabezado)",
-    "Se resetea al limpiar la página",
-    "Build 0 errores"
-   ],
-   "status": "done"
-  },
-  {
-   "id": 26,
-   "name": "account_suggestions_box",
-   "title": "Cuadro de sugerencias en Cuenta (solo logueado)",
-   "description": "Cuadro de sugerencias/feedback en la página Cuenta visible SOLO con sesión iniciada (AuthService.IsLoggedIn). Guarda cada sugerencia en Cloud Firestore vía REST oficial (FirebaseRestApi.AddSuggestionAsync, colección 'suggestions' con uid/email/message/createdAt, Authorization: Bearer idToken). TextBox con tope de 1000 caracteres (AppLimits.SuggestionsMaxLength) + contador, botón teal con ProgressRing, InfoBar de feedback y textos de título/subtítulo centralizados en AppLimits.",
-   "acceptance": [
-    "Cuadro de sugerencias visible SOLO cuando el usuario está logueado",
-    "Oculto cuando no hay sesión",
-    "Permite escribir y enviar la sugerencia (máx. 1000 caracteres con contador)",
-    "Envío a Cloud Firestore vía REST (FirebaseRestApi, sin paquetes nuevos)",
-    "Feedback visual de envío (InfoBar éxito/error) + ProgressRing",
-    "Textos y límite centralizados en AppLimits",
-    "Build 0 errores"
-   ],
-   "status": "done"
-  },
-  {
-   "id": 27,
-   "name": "strip_metadata",
-   "title": "Quitar metadatos y etiquetas de archivos",
-   "description": "Funcionalidad para eliminar metadatos y etiquetas (ID3 tags de audio, comentarios, información embebida) de los archivos de audio, dejándolos limpios de datos personales o superfluos.",
-   "acceptance": [
-    "Elimina etiquetas ID3/metadatos de archivos de audio",
-    "Procesa en lote (carpeta seleccionada)",
-    "Exporta/sobrescribe preservando el audio (no re-codifica)",
-    "Límite de archivos desde AppLimits",
-    "Build 0 errores"
-   ],
-   "status": "pending"
-  },
-  {
-   "id": 28,
-   "name": "batch_rename_premium_compose_tags",
-   "title": "Premium: Componer etiquetas en Renombrado Masivo",
-   "description": "En Renombrado Masivo, funcionalidad premium de 'Componer etiquetas': agregar etiquetas a las canciones en el nombre del archivo e incluso una mini imagen (carátula) que se incrusta en los archivos de audio.",
-   "acceptance": [
-    "Opciones premium de composición de etiquetas en Renombrado Masivo",
-    "Permite agregar etiquetas al nombre de la canción",
-    "Permite incrustar una mini imagen/carátula en los archivos de audio",
-    "Bloqueado/diferenciado para la versión gratuita (badge/tarjeta premium)",
-    "Build 0 errores"
-   ],
-   "status": "pending"
-  },
-  {
-   "id": 29,
-   "name": "email_verification_gate",
-   "title": "Gate de verificación de correo en Cuenta + auto-login",
-   "description": "Solo se admiten cuentas con correo verificado. El login devuelve LoginResult.RequiresEmailVerification si IsEmailVerified es false (el sign-in igual llena el campo vía getAccountInfo); el registro crea la cuenta, envía el correo de verificación y NO deja sesión activa (RegisterResult.EmailVerificationSent); se puede reenviar el enlace con SendVerificationEmailAsync (re-sign-in → sendOobCode VERIFY_EMAIL). El refresh token se conserva como 'pendiente' (ni el login sin verificar, ni el registro, ni el reenvío, ni la restauración lo borran) y el auto-login detecta la confirmación: CompleteVerificationAsync refresca el idToken con el token guardado, consulta getAccountInfo (FirebaseRestApi.IsEmailVerifiedAsync) y, si emailVerified es true, marca y persiste la UserInfo y abre la sesión. AccountPage lo invoca con un DispatcherTimer de 5 s (tope ~10 min) mientras hay verificación pendiente. Envío del correo con la REST API de Identity Toolkit (FirebaseRestApi.SendVerificationEmailAsync), porque el paquete v4 no lo expone. UI: panel ámbar de verificación con 'Reenviar enlace' y panel verde de éxito, sin textos de límite publicitarios.",
-   "acceptance": [
-    "Login de cuenta sin verificar NO abre sesión (RequiresEmailVerification)",
-    "Registro envía correo de verificación y no deja sesión activa",
-    "Botón 'Reenviar enlace de verificación' funcional (sendOobCode VERIFY_EMAIL)",
-    "El refresh token se conserva como 'pendiente' para permitir el auto-login",
-    "Auto-login tras confirmar el correo (polling getAccountInfo cada 5 s, sin deep link ni contraseña)",
-    "Restauración de sesión solo abre sesión verificada (pendiente queda sin sesión)",
-    "Panel ámbar (verificación pendiente) y panel verde (éxito) en la UI",
-    "Errores mapeados a mensajes amigables (incluida FirebaseApiException)",
-    "Build 0 errores"
-   ],
-   "status": "done"
-  },
-  {
-   "id": 30,
-   "name": "auto_register_on_first_login",
-   "title": "Auto-creación de cuenta desde el formulario de login",
-   "description": "Al ingresar credenciales por primera vez en el formulario de login (cuenta inexistente), la app crea la cuenta en Firebase automáticamente y envía de inmediato el correo de verificación (AuthService.LoginOrRegisterAsync). Como Google usa el mismo código INVALID_LOGIN_CREDENTIALS para correo inexistente y contraseña incorrecta, si el registro automático falla con EMAIL_EXISTS la cuenta ya existía y la contraseña era incorrecta (se muestra 'Correo o contraseña incorrectos.'). El resultado LoginResult.AccountCreated muestra el panel verde 'Correo de verificación enviado' y arranca el polling de auto-login.",
-   "acceptance": [
-    "Login con cuenta inexistente crea la cuenta y envía el correo de verificación",
-    "Login con contraseña incorrecta en cuenta existente muestra 'Correo o contraseña incorrectos.'",
-    "Panel verde 'Correo de verificación enviado' + auto-login al confirmar el correo",
-    "Errores de red/otros se propagan sin crear nada",
-    "Build 0 errores"
-   ],
-   "status": "done"
-  },
-  {
-   "id": 31,
-   "name": "update_notification_dot",
-   "title": "Dot de notificaciones en menú cuando hay actualización",
-   "description": "InfoBadge con Severity='Attention' en el ítem 'Cuenta' del NavigationView. Se muestra cuando el auto-check al iniciar detecta una versión nueva en GitHub. Se oculta cuando el usuario revisa las actualizaciones o inicia una descarga. Métodos públicos ShowUpdateDot()/HideUpdateDot() en MainWindow.Current para acceso desde páginas.",
-   "acceptance": [
-    "InfoBadge visible en el ítem 'Cuenta' del menú cuando hay update",
-    "Auto-check en background al iniciar la app (no bloquea)",
-    "Dot se oculta al hacer click en 'Buscar actualizaciones' y no hay update",
-    "Dot se oculta al iniciar descarga de actualización",
-    "Métodos públicos ShowUpdateDot/HideUpdateDot accesibles desde AccountPage",
-    "Build 0 errores"
-   ],
-   "status": "done"
-  },
-  {
-   "id": 32,
-   "name": "shared_drag_drop_controls",
-   "title": "Controles reutilizables de arrastre (DropTargetControl + FileSourceControl)",
-   "description": "Dos controles compartidos en Controls/ para todas las features: DropTargetControl (envuelve la página, overlay al arrastre, Notifies FilesDropped) y FileSourceControl (tarjeta de origen: carpeta/archivos + picker + Limpiar + tinte). Integrados en BatchRename, QuickRename, Normalization, VocalRemoval y Tags. Duplicados usa la versión original (BrowseButton + FolderPicker) tras reversión.",
-   "acceptance": [
-    "DropTargetControl: overlay oscuro al arrastre con título/subtítulo configurables",
-    "FileSourceControl: tarjeta de origen con picker, Limpiar y tinte al cargar",
-    "Ambos controles integrados en 5 features (no Duplicados)",
-    "DropTargetControl en la raíz de cada página con AccentColor propio",
-    "FileSourceControl reemplaza la tarjeta de carpeta original",
-    "Build 0 errores"
-   ],
-   "status": "done"
-  },
-  {
-   "id": 33,
-   "name": "account_support_card",
-   "title": "Tarjeta de Soporte en Cuenta (QR + WhatsApp)",
-   "description": "Tarjeta compacta al final de AccountPage con QR de soporte (Assets/SupportQr.jpeg) y botón a WhatsApp (wa.me/593982311600). Estilo glass neutro sobre la base de la app: LayerFillColorDefaultBrush, sombra ThemeShadow como recurso, velo superior y línea de luz, acento teal #00A88F, botón sólido teal. Placeholder con icono QrCode si falta la imagen (ImageFailed).",
-   "acceptance": [
-    "Tarjeta compacta centrada: QR 96px + 'Soporte' + botón WhatsApp",
-    "QR desde Assets/SupportQr.jpeg registrado como Content en el csproj",
-    "Placeholder visible si la imagen falta (SupportQrImage_Failed)",
-    "Glass neutro: sombra ThemeShadow (recurso) + velo + línea de luz, sin verdes",
-    "Build 0 errores"
-   ],
-   "status": "done"
-  },
-  {
-   "id": 34,
-   "name": "normalization_native_drag",
-   "title": "Arrastre nativo en Normalización (carpetas + canciones, acumula 50)",
-   "description": "Arrastre propio de la página sin DropTargetControl/FileSourceControl (analiza al cargar y necesita camino con timeout): Grid raíz con AllowDrop + overlay local ('Suelta para cargar', insignia FolderOpen #5B9BD5, timer anti-parpadeo 250 ms). Una sola carpeta sigue el camino manual idéntico (LoadFolderAsync); canciones sueltas se acumulan hasta AppLimits.NormalizationFreeLimitDisplay (50) sin repetir, con análisis incremental solo de las nuevas. Timeout 20 s por archivo + cancelación por bloque; Limpiar/Cancelar detienen lo en curso. Salida en OneDj_Normalized; aviso gratuito 'Versión gratuita: arrastra y analiza hasta 50 archivos'.",
-   "acceptance": [
-    "Overlay local con icono al arrastrar (muestra/oculta sin parpadeo)",
-    "Carpeta soltada = camino manual idéntico (Examinar)",
-    "Canciones sueltas se acumulan hasta 50, sin duplicados, análisis solo de nuevas",
-    "Timeout 20 s por archivo: el atascado queda en rojo como omitido",
-    "Limpiar/Cancelar interrumpen análisis y procesado en curso",
-    "Carpeta de salida OneDj_Normalized + texto gratuito de arrastre/50",
-    "Build 0 errores"
-   ],
-   "status": "done"
-  },
-  {
-   "id": 35,
-   "name": "normalization_preview_remove",
-   "title": "Normalización: previsualizador por fila + quitar con 'x'",
-   "description": "Botón play y botón 'x' (Dismiss) por fila en AnalysisListView; tarjeta PreviewSection reutilizando el módulo AudioPreview (onda 88 px + Play/Pausa/Stop + reloj + scrub). AnalysisResult guarda FilePath. La 'x' quita la canción de _analysisResults/_analysisAll/_looseFiles y Normalizar procesa la lista mostrada (ya no re-escanea la carpeta). Fix de carrera: valid se calcula con el array devuelto (backing _analysisAll), no con la colección UI; filas fallidas muestran '—' con tooltip del motivo; resumen 'N válidos · M con error'.",
-   "acceptance": [
-    "Play por fila abre el mini reproductor (un solo preview activo)",
-    "La 'x' quita la canción y Normalizar no la procesa",
-    "Sin carrera: Normalizar se habilita con archivos válidos reales",
-    "Filas fallidas muestran '—' + motivo en tooltip",
-    "Preview liberado al limpiar/procesar/quitar/salir",
-    "Build 0 errores"
-   ],
-   "status": "done"
-  },
-  {
-   "id": 36,
-   "name": "normalization_pro_mastering",
-   "title": "Masterización pro: LUFS + true-peak + clipper + dither (2 pasadas)",
-   "description": "Motor de masterización profesional para Hard Limiter y Comercial EDM. LoudnessMeter nuevo (K-weighting BS.1770-4, bloques 400 ms/75 % solape, gating -70/-10 LU) mide LUFS Integrated; ganancia por sonoridad en 2 pasadas (mide salida real y corrige, topes de seguridad). TruePeakLimiterSampleProvider con lookahead, detección true-peak 4x (Catmull-Rom), release adaptativo y enlace estéreo, techo -1.0 dBTP. SoftClipper previo, compresor estéreo-enlazado, front-end DC blocker + HPF 30 Hz, dither TPDF adaptado a la profundidad. Objetivos: Hard -10 LUFS, EDM -8.5 LUFS. Ligera intacta (pico). Resultado muestra Pico + LUFS.",
-   "acceptance": [
-    "LoudnessMeter K-weighting + gating mide LUFS Integrated",
-    "Ganancia por loudness a 2 pasadas clava Hard -10 / EDM -8.5 LUFS",
-    "TruePeakLimiter: lookahead + release adaptativo + enlace estéreo, techo -1.0 dBTP",
-    "SoftClipper + compresor enlazado + DC blocker + HPF 30 Hz + dither TPDF",
-    "EDM attack 22 ms (punch); Ligera sin cambios",
-    "Build 0 errores"
-   ],
-   "status": "done"
-  },
-  {
-   "id": 37,
-   "name": "account_update_popup",
-   "title": "Popup de actualización con rebote en Cuenta",
-   "description": "Al entrar a Cuenta con update pendiente (detectado por el auto-check), se eleva un popup con animación de rebote (BounceEase): icono Gift, '¡Tenemos una nueva actualización!' + versión. 'Descargar ahora' cierra e inicia la descarga directa (flujo refactorizado StartDownloadAsync); 'Ahora no'/velo lo cierra. Una vez por versión (_updatePopupShownFor). UpdateChecker expone HasPendingUpdate/PendingVersion.",
-   "acceptance": [
-    "Popup con rebote al entrar a Cuenta con update pendiente",
-    "Aceptar inicia la descarga directa (progreso + reinicio como hoy)",
-    "Una sola vez por versión; 'Ahora no' conserva dot y botón",
-    "Build 0 errores"
-   ],
-   "status": "done"
-  },
-  {
-   "id": 38,
-   "name": "duplicates_native_drag",
-   "title": "Duplicados: arrastre nativo de carpeta (solo carga la ruta)",
-   "description": "Arrastre propio sin DropTargetControl/FileSourceControl: Grid raíz con AllowDrop + overlay local ('Suelta para cargar', insignia Copy #E74C3C, timer anti-parpadeo 250 ms). Solo acepta una sola carpeta y sigue el camino manual (carga la ruta, limpia resultados, habilita Escanear); no auto-escanea. Archivos sueltos o varias carpetas muestran aviso en ScanStatusText. Ignora el drop durante escaneo/borrado. Try/catch GetStorageItemsAsync con App.Log.",
-   "acceptance": [
-    "Overlay local con acento #E74C3C + pista '…o arrastra aquí una carpeta.'",
-    "Una carpeta soltada carga la ruta (sin auto-escanear)",
-    "Archivos sueltos o varias carpetas muestran aviso, no cargan nada",
-    "Drop ignorado durante escaneo/borrado en curso",
-    "Build 0 errores"
-   ],
-   "status": "done"
-  },
-  {
-   "id": 39,
-   "name": "duplicates_dismiss_row",
-   "title": "Duplicados: quitar fila con 'x' (DismissCircle) en las 3 pestañas",
-   "description": "Botón DismissCircle al final de cada fila en Exactos, Posibles y Dañados (Tag=FilePath, tooltip 'Quitar de la lista'). DismissResultItem_Click busca el ítem en las 3 colecciones, desuscribe PropertyChanged, cierra el preview si era el archivo mostrado (audio o imagen) y lo remueve; refresca UpdateTabHeaders + UpdateSelectionSummary + UpdateUI. Solo quita de la lista, no toca el disco.",
-   "acceptance": [
-    "X circular al final de cada fila en las 3 pestañas",
-    "Quitar una fila actualiza contadores y resumen sin limpiar todo",
-    "Si era el archivo en preview, se cierra y libera primero",
-    "Guardia: no quita durante borrado en curso",
-    "Build 0 errores"
-   ],
-   "status": "done"
-  },
-  {
-   "id": 40,
-   "name": "normalization_preview_stop_icon",
-   "title": "Normalización: botón Stop visible + 'x' DismissCircle",
-   "description": "El botón Stop del mini reproductor no tenía Content (invisible aunque habilitado): se inicializa PreviewPlayButton (Play) y PreviewStopButton (Stop) en el constructor, mismo patrón que Duplicados. Además la 'x' de análisis cambia de Dismiss a DismissCircle para un acabado más profesional.",
-   "acceptance": [
-    "Preview muestra Play/Pausa y Stop junto al reloj",
-    "X de análisis con icono DismissCircle",
-    "Build 0 errores"
-   ],
-   "status": "done"
-  },
-  {
-   "id": 41,
-   "name": "youtube_downloader",
-   "title": "Descarga de YouTube + normalización encadenada",
-   "description": "Motor on-demand sin binarios en el instalador: Python embebido (firmado PSF) + wheels yt-dlp/yt-dlp-ejs de PyPI (evita el .exe de PyInstaller que marca el antivirus) + deno + ffmpeg LGPL en %LOCALAPPDATA%\\Remove_Top\\tools, con auto-update del wheel, anti zip-slip y borrado del MOTW. YtDlpService (python -m yt_dlp, ArgumentList, --newline, centinela after_move, -f bestaudio/best -x --audio-format wav, kill del árbol, salvaguarda del archivo reciente). Descarga y encadena AudioNormalizer (perfil fijo HardLimiter -1.0 dBFS); borra el WAV intermedio y deja solo OneDj_Normalized. Entrada por URLs o .txt arrastrado. Fix de ruta con espacios (centinela + salvaguarda). El instalador no crece (~60-100 KB de código); el motor ocupa ~528 MB on-demand.",
-   "acceptance": [
-    "El motor se aprovisiona a %LOCALAPPDATA% (el instalador no incluye binarios)",
-    "yt-dlp se usa como wheel de Python (no el .exe de PyInstaller) para evitar el antivirus",
-    "Auto-update del wheel comparando la versión de PyPI",
-    "Descarga -f bestaudio/best, convierte a WAV con ffmpeg y captura la ruta con centinela (admite espacios)",
-    "Normalización encadenada con borrado del WAV intermedio (conserva si falla)",
-    "Verificado con descarga real y con --simulate ante el bot-check",
-    "Máx. 20 enlaces por descarga (AppLimits.DownloaderMaxLinksPerBatch)",
-    "Sin tarjeta de cookies",
-    "Build 0 errores"
-   ],
-   "status": "done"
-  },
-  {
-   "id": 42,
-   "name": "downloader_error_popup",
-   "title": "Descarga: anti-bot verificado + popup de error con reintento",
-   "description": "YouTube exige proof-of-origin al cliente web (bot-check sin cookies). Verificado con --simulate: default/default,-web dan bot-check; tv,web_safari,mweb solo da format 18 (44 kbps); web_embedded da Opus 251 (~133 kbps) sin cookies. Se fuerza --extractor-args youtube:player_client=web_embedded,tv,web_safari,mweb + --sleep-requests 1. Popup de error (patrón de Cuenta: velo + tarjeta con BounceEase, icono Warning) al terminar con fallos o si el motor no queda listo; 'Intentar de nuevo' (RunFlowAsync compartido) reprocesa solo los enlaces en Error. DownloadErrorText traduce errores crudos a mensajes simples sin códigos (bot-check, red, no disponible, 403, formato); el detalle va a crash.log.",
-   "acceptance": [
-    "Estrategia anti-bot sin cookies verificada (web_embedded da Opus 251)",
-    "Popup con velo + rebote al terminar con errores reales",
-    "Botón 'Intentar de nuevo' reprocesa solo los fallidos",
-    "Mensajes simples sin códigos en filas y popup",
-    "Build 0 errores"
-   ],
-   "status": "done"
-  },
-  {
-   "id": 43,
-   "name": "downloader_ui_polish",
-   "title": "Descarga: UI azul marino unificada y simplificada",
-   "description": "Acento azul marino #19376D centralizado en Page.Resources (DownloaderAccentBrush/Soft/Light). Item de menú 'Descargar' con icono ArrowDownload en blanco (el azul no se veía en fondo oscuro). Botones de acción sólidos unificados (fondo marino, letras blancas) con hover blanco global (Button*PointerOver/Pressed en recursos); botón Pegar eliminado. Check 'Normalizar al descargar' arriba (perfil fijo, sin tarjeta de masterización); subtítulo del encabezado reducido a 12 px indicando la subcarpeta; InfoBar permanente eliminado (queda como aviso contextual solo ante advertencias/errores).",
-   "acceptance": [
-    "Acento #19376D en badge, botones, progreso, overlay y menú",
-    "Icono del menú en blanco, visible sobre fondo oscuro",
-    "Hover blanco unificado en los botones de acción",
-    "Check de normalización en la parte superior, sin selector de perfil",
-    "Sin tarjeta informativa permanente ni botón Pegar",
-    "Build 0 errores"
-   ],
-   "status": "done"
-  },
-  {
-   "id": 44,
-   "name": "downloader_antibot_pot",
-   "title": "Descarga: PO tokens bgutil + cascada anti-bot",
-   "description": "ToolManager aprovisiona el plugin bgutil-ytdlp-pot-provider (wheel PyPI) + server/ del mismo tag en GitHub + deno install on-demand (RunDenoInstall, idempotente, en Task.Run); versión conjunta en tools/bgutil/bgutil.version; deno mínimo 2.4.3 con re-descarga. YtDlpService: cadena web,web_embedded,tv,web_safari,mweb con PO tokens (parecen navegador real, sin cuentas), cascada tv,web_safari,mweb → android con pausa 8 s solo ante bot-check (edad excluida), --force-ipv4 --retries 5 --fragment-retries 5 --retry-sleep exp=1:20 --sleep-interval 2, caché propia (adiós --no-cache-dir), DENO_DIR/XDG_CACHE_HOME contenidos. DownloadErrorText: causas definitivas primero + región, embed, DRM, 429. Verificado con descarga real (token GVS generado, WAV 40 MB, reutilización de caché).",
-   "acceptance": [
-    "Proveedor bgutil aprovisionado on-demand con degradación elegante",
-    "PO token GVS generado para cliente web (verificado en log -v)",
-    "Cascada de reintento solo ante bot-check",
-    "Clasificación de errores por causa",
-    "Descarga real verificada de extremo a extremo"
-   ],
-   "status": "done"
-  },
-  {
-   "id": 45,
-   "name": "downloader_youtube_account",
-   "title": "Descarga: cuenta de YouTube opcional con WebView2",
-   "description": "YouTubeSession (perfil WebView2 aislado en webview-profile, detección por cookies SID/HSID/LOGIN_INFO, export Netscape a youtube_cookies.txt, frescura 14 días, Clear). YouTubeLoginDialog (WebView2 a accounts.google.com, autodetección cada 2 s, cierre solo; la contraseña nunca pasa por el código). YtDlpService: intento --cookies prioritario + cascada anónima si la sesión muere (IsDefinitiveFailure/IsSessionDead); flags UsedCookies/CookiesRejected. Tarjeta opcional en DownloaderPage (3 estados, textos en AppLimits) + sugerencia contextual ante fallos autenticables. OAuth de yt-dlp verificado muerto (no se integra). Sin Runtime WebView2 la tarjeta se oculta.",
-   "acceptance": [
-    "Login embebido con cierre automático al detectar sesión",
-    "cookies.txt generado y usado como intento prioritario",
-    "Sesión muerta marca caducada sin romper el lote",
-    "Todo opcional: sin cuenta funciona igual que antes"
-   ],
-   "status": "done"
-  },
-  {
-   "id": 46,
-   "name": "downloader_refinements",
-   "title": "Descarga: refinamientos (original, ubicación, URLs, popup)",
-   "description": "Check 'Conservar archivo original' (apagado por defecto; deshabilitado sin normalizar) + limpieza lo respeta. Un solo Limpiar (se eliminó ResetButton; ClearButton en barra final EndActionsSection visible en todos los cierres). Botón fantasma 'Abrir ubicación' (sin relleno, borde+texto acento) que abre en Explorador la carpeta final (OneDj_Normalized o destino). YouTubeUrlParser canonicaliza a watch?v=ID (fuera listas/radios/tiempos; fix youtu.be rechazado por falta en hosts). Verificación tolerante del archivo de salida (FindNewestOutput público como rescate ante tildes/emojis) + mensaje específico output-not-found + log OK/OUTPUT-NOT-FOUND. Popup de error centrado. Checks compactos en una fila. DuplicateScanner excluye carpetas OneDj_* (sin falsos duplicados).",
-   "acceptance": [
-    "Un solo botón Limpiar en todos los cierres",
-    "Abrir ubicación fantasma abre la carpeta final correcta",
-    "URL con lista/radio se canonicaliza y descarga",
-    "Archivo descargado con tildes/emojis entra a normalizar",
-    "Popup de error centrado",
-    "OneDj_* fuera del escáner de duplicados"
-   ],
-   "status": "done"
-  },
-  {
-   "id": 47,
-   "name": "downloader_pot_robustness",
-   "title": "Descarga: robustez del proveedor PO tokens + limpieza por ruta",
-   "description": "ToolManager.WarmUpBgUtilScript precalienta el script generador de PO tokens (deno run generate_once.ts --version, mismos args/entorno que el plugin) durante EnsureBgUtilAsync para que la primera descarga no supere el timeout de 15 s del plugin; idempotente y best-effort (timeout 2 min, nunca lanza); progreso reajustado. YtDlpService.RunOnceAsync recibe allowPotRetry: ante IsPotTimeout (generate_once + timed out) reintenta una vez tras 2 s con deno caliente. DownloaderPage: rescate de salida con attemptStartedAt sin margen (evita tomar el WAV de otra fila) y limpieza del WAV intermedio por ruta exacta del resultado (NormalizationResult.InputPath validada dentro de la carpeta destino), no por nombre. AudioNormalizer.NormalizationResult.InputPath nuevo campo.",
-   "acceptance": [
-    "Warm-up del generador ejecutado en el aprovisionamiento (idempotente, sin lanzar)",
-    "Reintento único ante timeout transitorio del PO provider",
-    "WAV intermedio borrado por ruta exacta, nunca por nombre",
-    "Rescate de salida limitado a archivos creados en el intento actual"
-   ],
-   "status": "done"
-  },
-  {
-   "id": 48,
-   "name": "document_previewer",
-   "title": "Duplicados: previsualizador de documentos",
-   "description": "Módulo Features/DocumentPreview/ sin dependencias nuevas: texto plano (.txt/.csv/.log/.md) y Office moderno (.docx/.xlsx/.pptx con extracción de texto vía System.IO.Compression + XmlReader) con scroll, y PDF renderizado con WebView2. Botón unificado con icono Document (DuplicateItem.IsDocument); legacy .doc/.xls/.ppt quedan con EyeOff. Tarjeta DocumentPreviewSection con pie de líneas + tamaño. Topes en AppLimits (256 KB / 3000 líneas). Un solo preview activo (StopAllPreviews).",
-   "acceptance": [
-    "Texto plano y Office moderno muestran contenido con scroll",
-    "PDF se renderiza con WebView2 (fallback si no hay Runtime)",
-    "Botón de fila con icono Document solo para tipos soportados",
-    "Lectura capada, FileShare.Read y catch amplio (nunca tumba la página)",
-    "Ciclo de vida integrado (cambiar preview/carpeta, borrar, Unloaded)"
-   ],
-   "status": "done"
-  },
-  {
-   "id": 49,
-   "name": "duplicates_clean_when_empty",
-   "title": "Duplicados: botón Limpiar cuando no hay duplicados",
-   "description": "Si el escaneo termina sin duplicados ni dañados, el botón principal pasa de 'Escanear duplicados' a 'Limpiar' (icono Broom) para soltar la carpeta de origen. Flag _noDuplicates (se activa al completar sin ítems, se limpia en ResetResults); ScanButton_Click ramifica a ResetAll; UpdateUI renderiza el estado. Sin cambios en XAML.",
-   "acceptance": [
-    "Sin resultados el botón muestra 'Limpiar' junto al check verde",
-    "Clic en Limpiar resetea ruta, resultados y estado inicial",
-    "Re-escaneo o cambio de carpeta restaura 'Escanear duplicados'",
-    "Cancelar durante el escaneo conserva prioridad"
-   ],
-   "status": "done"
-  },
-  {
-   "id": 50,
-   "name": "quickrename_add_pattern",
-   "title": "Edición Rápida: agregar patrón a los nombres",
-   "description": "Botón '+ Patrón' (Icon.Add) en el header que abre un popup (velo + tarjeta con BounceEase): input de texto máx. 15 caracteres (AppLimits.QuickRenameMaxPatternLength) + posición Inicio/Centro/Final + vista previa con la canción guía. El centro se inserta en límite entre palabras (índice palabras/2, nunca dentro de una palabra; 0-1 palabras equivale al final). Al aceptar pre-llena los nombres en la lista (reversible con Restaurar); lo definitivo es Aplicar cambios. Lógica pura en PatternInserter.cs.",
-   "acceptance": [
-    "Popup con input (MaxLength 15 + contador), 3 posiciones y preview en vivo",
-    "Inicio/Final con espacio; centro solo entre palabras",
-    "Aceptar pre-llena sin tocar disco; Restaurar lo revierte",
-    "Validación de vacío y caracteres inválidos con aviso en el popup",
-    "Botón deshabilitado sin lista o durante el proceso"
-   ],
-   "status": "done"
-  },
-  {
-   "id": 51,
-   "name": "quickrename_clean_button_placement",
-   "title": "Edición Rápida: Limpiar encima de Aplicar + lista de éxitos + Recargar",
-   "description": "Botón 'Limpiar' (CleanButton, fantasma) en la parte baja justo encima de Aplicar cambios; visible siempre que haya lista cargada (igual que el CleanButton de Duplicados, deshabilitado durante el proceso) y resetea ruta/lista/resultado. Lista de éxitos (viejo → nuevo, capada a 20 + 'y N más') + scroll a resultados al terminar. Botón 'Recargar' (ArrowClockwise) junto a Restaurar: relee del disco conservando ediciones pendientes y suelta filas sin archivo.",
-   "acceptance": [
-    "Limpiar visible con lista cargada, encima de Aplicar cambios",
-    "Deshabilitado durante el proceso (Cancelar cubre la cancelación)",
-    "Apply limpio muestra lista de cambios y baja la vista",
-    "Recargar conserva pendientes y avisa archivos desaparecidos",
-    "Fallo parcial deja Aplicar para reintentar"
-   ],
-   "status": "done"
-  },
-  {
-   "id": 52,
-   "name": "converter_voz",
-   "title": "Convertir Formatos: OGG/MPEG → WAV o MP3 320 estéreo con reducción de ruido",
-   "description": "Nueva página 'Convertir Formatos': convierte OGG/MPEG/MP3/WAV a WAV 16-bit o MP3 320 kbps, siempre estéreo 44.1 kHz. Reducción de ruido afftdn (highpass 80 + lowpass 15k + afftdn nf=-25 con tracking) si ffmpeg on-demand ya está, si no puerta de ruido managed. Mejora de voz: EQ presencia, de-esser, compresor 3:1 y sonoridad a -16 LUFS con techo -1.0 dBTP. Límite 50 archivos (AppLimits.ConverterMaxFilesToScan), salida en OneDj_Convertidos.",
-   "acceptance": [
-    "Salida seleccionable WAV o MP3 320, siempre estéreo 44.1 kHz",
-    "Quitar ruido con afftdn (ffmpeg) o gate (sin ffmpeg)",
-    "Mejorar voz con cadena propia (-16 LUFS, techo -1.0 dBTP)",
-    "Límite 50 archivos desde AppLimits",
-    "Cola con estados, preview del original y resumen con Pico/LUFS",
-    "Build 0 errores"
-   ],
-   "status": "done"
-  },
-  {
-   "id": 53,
-   "name": "quickrename_case_only_rename_fix",
-   "title": "Edición Rápida: rename solo-de-case en dos pasos (fix exFAT/FAT) + Capitalizar tras - y _",
-   "description": "QuickRenamer.MoveRespectingCase: si el destino solo difiere en mayúsculas/minúsculas, renombra en dos pasos vía un temporal con GUID (con rollback mejor-esfuerzo si falla el 2.º paso). En exFAT/FAT, File.Move Silenciosamente no cambia el case y aún devuelve éxito (bug del driver Windows), por eso la preview cambiaba pero el disco no (reporte: carpeta MUJERES de F: Musik, exFAT, 325 .mp3). NTFS sigue con un solo paso. Además, TitleCaseBase (Capitalizar Palabras) capitaliza la letra tras cada '-' y '_', porque ToTitleCase solo corta por espacios (DANI-FLOW → Dani-Flow).",
-   "acceptance": [
-    "Case-only rename sí cambia el nombre en disco en exFAT/FAT (dos pasos)",
-    "Los renombres no-case siguen con un solo File.Move",
-    "Capitalizar Palabras capitaliza tras '-' y '_'",
-    "Rollback al nombre original si falla el 2.º paso"
-   ],
-   "status": "done"
-  },
-  {
-   "id": 54,
-   "name": "organizer_page",
-   "title": "Organizar: reproduce una carpeta y mueve canciones a 7 slots de carpetas (historial + deshacer)",
-   "description": "Nueva página Features/Organizer/ (Tag 'organize', acento #E84393, icono FolderArrowRight, después de Convertir formatos). Contenido dentro de ScrollViewer (patrón de todas las páginas) para que la lista/reproductor nunca queden colapsados con la ventana pequeña. FileSourceControl no recursivo con AppLimits.OrganizerMaxFilesToScan=1000 sin badge de versión gratuita; lista paginada de 10 (SongPager) con play (AudioPlayerBar reutilizable arriba, transporte+scrub+avanzo automático vía SyncPlaylist/TrackIndexChanged; el reproductor es visible mientras haya canciones) — el clic en cualquier parte de la fila reproduce (IsItemClickEnabled + SongList_ItemClick → PlaySongAsync, igual que el ▶) — y 'x' que envía a la Papelera (RecycleBinHelper) con confirmación en Flyout 2 s. Clic derecho en una canción → 'Renombrar' abre un popup (velo+tarjeta con BounceEase, patrón Descargas; solo se edita la base del nombre y la extensión queda fija) que guarda en disco vía OrganizerService.RenameAsync (MoveRespectingCase: dos pasos vía temporal para renombres solo-de-case en exFAT/FAT) y actualiza MoveJournal.RenameFile para que el 'deshacer' siga encontrando el archivo. Riel derecho fijo de 300 px con 7 FolderSlot verticales (OrganizerMaxFolderSlots=7, INPC, x:Bind OneWay): clic = FolderPicker persistido en %LOCALAPPDATA%\\Remove_Top\\organizer_slots.json (FolderSlotsStore, tolerante a JSON de 10 de versiones previas), 'x' y 'Limpiar todas' solo olvidan rutas; arrastrar una fila al slot la mueve (OrganizerService.MoveAsync: File.Move mismo volumen, copia+borrado con rollback entre volúmenes) registrando MoveRecord en MoveJournal (historial por slot, solo sesión, máx. 20 en el menú); clic derecho abre el historial con 'Deshacer último movimiento' (UndoMoveAsync: recrea carpeta, reinserta en OriginIndex). Estados vía TeachingTip flotante arriba-derecha 2 s con color por severidad. Código en OrganizerPage.xaml.cs + Slots.cs + Delete.cs + Rename.cs (parciales <400 líneas), servicio sin UI, lógica pura en SongPager/MoveJournal. AppLimits suma Organizer* y textos PageTitle/Subtitle.",
-   "acceptance": [
-    "La página carga sin errores (F5) y aparece el menú Organizar entre Convertir formatos y Cuenta",
-    "Elegir carpeta lista sus audios paginados de 10 con contador y paginación ◀ ▶",
-    "▶ reproduce con la barra superior y el avanzo automático cambia de pista resaltando la fila",
-    "✕ envía la canción a la Papelera de Windows y la quita de la lista",
-    "Arrastrar una canción a un slot con carpeta mueve el archivo y lo registra en el historial",
-    "Clic derecho en el slot muestra el historial y 'Deshacer' devuelve el archivo a su ubicación original",
-    "La lista de canciones se ve con la ventana pequeña (contenido con ScrollViewer) y el reproductor es visible mientras haya canciones (se colapsa cuando la lista queda vacía; sin auto-scroll: la vista se queda en la lista)",
-    "Clic en cualquier parte de la fila de la lista reproduce la canción (igual que el ▶)",
-    "Los 7 slots de carpetas destino aparecen en el riel derecho fijo (300 px) como filas verticales completos",
-    "Las 7 carpetas persisten tras reiniciar la app; el historial no (solo sesión)",
-    "'Limpiar todas' y 'x' quitan carpetas sin tocar ningún archivo",
-    "Sin badge 'Versión Gratuita' ni textos de límite de marketing en la página",
-    "build verificado (-p:Platform=x64) sin errores de compilacion/XAML",
-    "Borrar una cancion muestra confirmacion en Flyout (Borrar rojo/Cancelar) que se cierra sola a los 2 s = cancelar",
-    "Los estados (borrar/mover/deshacer/errores) se muestran en un TeachingTip compacto flotante arriba a la derecha que se cierra solo a los 2 s, con color de fondo y borde por severidad (verde/rojo/ambar/azul)",
-    "Cada fila de la lista se ve como cajita con borde fino; el reproductor no muestra icono de nota y el seek responde al soltar el pulgar (sin saltos)",
-    "Clic derecho en una canción muestra un menú con 'Renombrar' que abre un popup (velo+tarjeta con rebote, acento rosa) con el nombre editable y la extensión fija",
-    "Al guardar, el archivo se renombra en disco (incluye renombres solo-de-case vía dos pasos para exFAT/FAT); Enter guarda y Escape/velo cancelan",
-    "El historial de movimientos del slot actualiza CurrentPath tras un renombrado (el 'deshacer' sigue encontrando el archivo)",
-    "Al cambiar de pista (avanzo automático o Siguiente/Anterior) se refresca la habilitación de ◀ ▶ (UpdateUi tras TrackIndexChanged)",
-    "Origen recursivo (ScanRecursive=True): incluye subcarpetas con tope 1.000; el hint 'Arrastra aquí' de la tarjeta Origen se oculta al cargar archivos y vuelve con 'Limpiar'",
-    "Toast de estados (TeachingTip 2 s, arriba-derecha) con icono FontIconSource por acción: glifos Segoe Fluent verificados por doc de Microsoft (severidad E73E/E711/E7BA/E946; mover E8DE, papelera E74D, renombrar E8AC, deshacer E7A7, carpeta E8B7), letra 11 y mensajes genéricos sin nombres de archivo",
-    "Clic en la fila que ya suena pausa/reanuda (TogglePlayPause) y el icono de la fila alterna ▶/Pausa (SongItem.IsPlaying INPC + PlaybackStateChanged del AudioPlayerBar con guard _lastPlaying)",
-    "Fix del salto al cambiar de pista: la fila se repinta in-place (RefreshPlayingUi, ItemsSource en la misma página) sin reconstruir la lista"
-   ],
-   "status": "done"
-  }
- ]
 }

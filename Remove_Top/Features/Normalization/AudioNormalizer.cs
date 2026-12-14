@@ -21,13 +21,41 @@ namespace Remove_Top.Features.Normalization
         public string FilePath { get; set; } = "";
         public double PeakDb { get; set; }
         /// <summary>
-        /// Pico en dBFS para mostrar. En archivos que no se pudieron analizar
-        /// devuelve "—" (no "0.0 dBFS", que se confundía con una lectura real).
+        /// Fila aún no analizada (placeholder sembrado al cargar la carpeta):
+        /// muestra reloj y "..." hasta que el análisis en paralelo la rellena.
         /// </summary>
-        public string PeakDbDisplay => Success ? $"{PeakDb:F1} dBFS" : "\u2014";
+        public bool Pending { get; set; }
+        /// <summary>
+        /// Pico en dBFS para mostrar. Pendiente → "..."; en archivos que no se
+        /// pudieron analizar → "--" (no "0.0 dBFS", que se confundía con una
+        /// lectura real).
+        /// </summary>
+        public string PeakDbDisplay => Pending ? "\u2026" : Success ? $"{PeakDb:F1} dBFS" : "\u2014";
         public bool Success { get; set; }
         public string Message { get; set; } = "";
-        public Icon StatusIcon => Success ? Icon.SoundWaveCircle : Icon.Warning;
+        public Icon StatusIcon => Pending ? Icon.Clock : Success ? Icon.SoundWaveCircle : Icon.Warning;
+
+        /// <summary>Crea el placeholder de una fila en cola (aún sin analizar).</summary>
+        public static AnalysisResult Queued(string filePath) => new()
+        {
+            FileName = Path.GetFileName(filePath),
+            FilePath = filePath,
+            Pending = true,
+            Message = "En cola\u2026"
+        };
+    }
+
+    /// <summary>
+    /// Progreso del análisis en paralelo: el resultado del archivo, su índice
+    /// original (para reemplazar su placeholder en la tabla) y el contador
+    /// n/N de archivos completados.
+    /// </summary>
+    public class AnalysisProgress
+    {
+        public AnalysisResult Result { get; set; } = new();
+        public int Index { get; set; }
+        public int Completed { get; set; }
+        public int Total { get; set; }
     }
 
     /// <summary>
@@ -357,54 +385,80 @@ namespace Remove_Top.Features.Normalization
         private static readonly TimeSpan AnalyzeTimeoutPerFile = TimeSpan.FromSeconds(20);
 
         /// <summary>
-        /// Analiza múltiples archivos de audio de forma asíncrona.
-        /// Reporta cada resultado mediante IProgress a medida que se completa.
-        /// Un archivo que exceda el timeout no bloquea al resto.
+        /// Grado de paralelismo del análisis: hasta 4 decodes simultáneos.
+        /// Con carpetas grandes (p. ej. 28 MP3) el análisis secuencial tardaba
+        /// decenas de segundos; 4 en paralelo lo reduce a una fracción sin
+        /// saturar todos los cores de la laptop.
+        /// </summary>
+        private const int AnalyzeMaxParallelism = 4;
+
+        /// <summary>
+        /// Analiza múltiples archivos de audio en paralelo (hasta
+        /// <see cref="AnalyzeMaxParallelism"/> decodes a la vez), preservando
+        /// el orden original en el array devuelto. Reporta cada resultado
+        /// mediante IProgress a medida que se completa. Un archivo que exceda
+        /// el timeout no bloquea al resto.
         /// </summary>
         public async Task<AnalysisResult[]> AnalyzeFilesAsync(
             string[] files,
-            IProgress<AnalysisResult> progress,
+            IProgress<AnalysisProgress> progress,
             CancellationToken cancellationToken = default)
         {
             var results = new AnalysisResult[files.Length];
-            for (int i = 0; i < files.Length; i++)
-            {
-                cancellationToken.ThrowIfCancellationRequested();
-                var path = files[i];
-                var task = Task.Run(() => AnalyzeFile(path, cancellationToken), CancellationToken.None);
-                try
+            int completed = 0;
+            int dop = Math.Clamp(Environment.ProcessorCount, 2, AnalyzeMaxParallelism);
+
+            await Parallel.ForEachAsync(
+                Enumerable.Range(0, files.Length),
+                new ParallelOptions
                 {
-                    results[i] = await task.WaitAsync(AnalyzeTimeoutPerFile, cancellationToken);
-                }
-                catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+                    MaxDegreeOfParallelism = dop,
+                    CancellationToken = cancellationToken
+                },
+                async (i, ct) =>
                 {
-                    throw;
-                }
-                catch (OperationCanceledException)
-                {
-                    if (cancellationToken.IsCancellationRequested)
+                    var path = files[i];
+                    try
+                    {
+                        var task = Task.Run(() => AnalyzeFile(path, ct), CancellationToken.None);
+                        results[i] = await task.WaitAsync(AnalyzeTimeoutPerFile, ct);
+                    }
+                    catch (OperationCanceledException) when (ct.IsCancellationRequested)
+                    {
                         throw;
-                    results[i] = new AnalysisResult
+                    }
+                    catch (OperationCanceledException)
                     {
-                        FileName = Path.GetFileName(path),
-                        FilePath = path,
-                        Success = false,
-                        Message = "Análisis cancelado"
-                    };
-                }
-                catch (TimeoutException)
-                {
-                    App.Log("Normalization", $"Timeout analizando {path} (> {AnalyzeTimeoutPerFile.TotalSeconds}s), se omite.");
-                    results[i] = new AnalysisResult
+                        results[i] = new AnalysisResult
+                        {
+                            FileName = Path.GetFileName(path),
+                            FilePath = path,
+                            Success = false,
+                            Message = "Análisis cancelado"
+                        };
+                    }
+                    catch (TimeoutException)
                     {
-                        FileName = Path.GetFileName(path),
-                        FilePath = path,
-                        Success = false,
-                        Message = "Tiempo agotado analizando (archivo omitido)"
-                    };
-                }
-                progress.Report(results[i]);
-            }
+                        App.Log("Normalization", $"Timeout analizando {path} (> {AnalyzeTimeoutPerFile.TotalSeconds}s), se omite.");
+                        results[i] = new AnalysisResult
+                        {
+                            FileName = Path.GetFileName(path),
+                            FilePath = path,
+                            Success = false,
+                            Message = "Tiempo agotado analizando (archivo omitido)"
+                        };
+                    }
+
+                    int n = Interlocked.Increment(ref completed);
+                    progress?.Report(new AnalysisProgress
+                    {
+                        Result = results[i],
+                        Index = i,
+                        Completed = n,
+                        Total = files.Length
+                    });
+                });
+
             return results;
         }
 
@@ -498,9 +552,13 @@ namespace Remove_Top.Features.Normalization
             var outputName = Path.GetFileNameWithoutExtension(inputPath) + ".wav";
             var outputPath = Path.Combine(outputDir, outputName);
 
-            // --- Paso 1: medir pico y LUFS de entrada ---
+            // --- Paso 1: medir pico, LUFS y dinámicas de entrada ---
+            // La misma lectura acumula las métricas por canción (cresta,
+            // energía de graves, densidad de golpes) sin decode extra; de
+            // ahí sale el tuning dinámico del shaper/paralelo.
             double originalPeakDb;
             double inputLufs;
+            MasteringTuning tuning;
             WaveFormat format;
             using (var reader = new MediaFoundationReader(inputPath))
             {
@@ -511,16 +569,53 @@ namespace Remove_Top.Features.Normalization
                 var sampleBuffer = new float[bufferSize];
 
                 float peak = 0f;
+                double sumSquares = 0.0;
+                double lowEnergy = 0.0;
+                int totalSamples = 0;
+
+                // One-pole LPF ~200 Hz para la energía de graves (LowBandRatio).
+                float lpCoeff = (float)(1.0 - Math.Exp(-2.0 * Math.PI * 200.0 / format.SampleRate));
+                float lpState = 0f;
+
+                // Tramas de ~10 ms para el flux de transientes ("golpes").
+                int hopLen = Math.Max(1, format.SampleRate / 100);
+                float hopAcc = 0f;
+                int hopCount = 0;
+                float frameSum = 0f;
+                int frameTotal = 0;
+                int fluxHits = 0;
+
                 int samplesRead;
                 while ((samplesRead = sampleProvider.Read(sampleBuffer, 0, bufferSize)) > 0)
                 {
                     cancellationToken.ThrowIfCancellationRequested();
                     for (int j = 0; j < samplesRead; j++)
                     {
-                        float abs = Math.Abs(sampleBuffer[j]);
+                        float s = sampleBuffer[j];
+                        float abs = Math.Abs(s);
                         if (abs > peak) peak = abs;
+                        sumSquares += (double)s * s;
+
+                        lpState += lpCoeff * (s - lpState);
+                        lowEnergy += (double)lpState * lpState;
+
+                        hopAcc += abs;
+                        hopCount++;
+                        if (hopCount >= hopLen)
+                        {
+                            float frameE = hopAcc / hopCount;
+                            frameSum += frameE;
+                            frameTotal++;
+                            // "Golpe": la trama supera en 40 % a la media
+                            // corrida de tramas y no es silencio.
+                            float avgE = frameSum / frameTotal;
+                            if (frameE > 1.4f * avgE && frameE > 1e-4f)
+                                fluxHits++;
+                            hopAcc = 0f;
+                            hopCount = 0;
+                        }
                     }
-                    meter.AddSamples(sampleBuffer, 0, samplesRead);
+                    totalSamples += samplesRead;
                 }
 
                 if (peak <= 0f)
@@ -528,6 +623,22 @@ namespace Remove_Top.Features.Normalization
 
                 originalPeakDb = 20.0 * Math.Log10(peak);
                 inputLufs = meter.IntegratedLufs;
+
+                // Dinámicas por canción → tuning del shaper/paralelo.
+                double durationSeconds = totalSamples /
+                    Math.Max(1.0, (double)format.SampleRate * format.Channels);
+                double rms = Math.Sqrt(sumSquares / Math.Max(1, totalSamples));
+                var dynamics = new SongDynamics
+                {
+                    CrestDb = originalPeakDb - 20.0 * Math.Log10(rms + 1e-12),
+                    LowBandRatio = lowEnergy / (sumSquares + 1e-12),
+                    FluxDensity = MasteringTuner.NormalizeHitDensity(fluxHits, durationSeconds),
+                    DurationSeconds = durationSeconds
+                };
+                tuning = MasteringTuner.Create(dynamics);
+
+                // Log de diagnóstico en crash.log (calibración de la heurística).
+                App.Log("Normalize", $"{Path.GetFileName(inputPath)}: {MasteringTuner.Describe(dynamics, tuning)}");
             }
 
             // --- Paso 2a: Ligera normaliza por pico (comportamiento clásico) ---
@@ -535,7 +646,7 @@ namespace Remove_Top.Features.Normalization
             {
                 double gainDb = targetDbFs - originalPeakDb;
                 double gainLinear = Math.Pow(10.0, gainDb / 20.0);
-                return Render(inputPath, outputPath, format, gainLinear, intensity, gainDb, originalPeakDb, cancellationToken);
+                return Render(inputPath, outputPath, format, gainLinear, intensity, tuning, gainDb, originalPeakDb, cancellationToken);
             }
 
             // --- Paso 2b: Hard/EDM normalizan por loudness (LUFS) ---
@@ -551,7 +662,7 @@ namespace Remove_Top.Features.Normalization
 
             // Primera pasada: mide el LUFS real que produce la cadena.
             double outputLufs = MeasureChainLufs(
-                inputPath, format, Math.Pow(10.0, provisionalDb / 20.0), intensity, cancellationToken);
+                inputPath, format, Math.Pow(10.0, provisionalDb / 20.0), intensity, tuning, cancellationToken);
 
             double correctionDb = double.IsNegativeInfinity(outputLufs) || double.IsNaN(outputLufs)
                 ? 0.0
@@ -561,7 +672,7 @@ namespace Remove_Top.Features.Normalization
 
             // --- Paso 3: render final con la ganancia corregida ---
             return Render(inputPath, outputPath, format, Math.Pow(10.0, finalGainDb / 20.0),
-                intensity, finalGainDb, originalPeakDb, cancellationToken);
+                intensity, tuning, finalGainDb, originalPeakDb, cancellationToken);
         }
 
         /// <summary>
@@ -569,10 +680,11 @@ namespace Remove_Top.Features.Normalization
         /// Integrated de la salida (medición de la 1.ª pasada por loudness).
         /// </summary>
         private static double MeasureChainLufs(
-            string inputPath, WaveFormat format, double gainLinear, MasteringIntensity intensity, CancellationToken ct)
+            string inputPath, WaveFormat format, double gainLinear, MasteringIntensity intensity,
+            MasteringTuning tuning, CancellationToken ct)
         {
             using var reader = new MediaFoundationReader(inputPath);
-            var chain = BuildChain(reader.ToSampleProvider(), format, gainLinear, intensity);
+            var chain = BuildChain(reader.ToSampleProvider(), format, gainLinear, intensity, tuning);
             var meter = new LoudnessMeter(format.Channels, format.SampleRate);
 
             const int bufferSize = 32768;
@@ -596,12 +708,13 @@ namespace Remove_Top.Features.Normalization
             WaveFormat format,
             double gainLinear,
             MasteringIntensity intensity,
+            MasteringTuning tuning,
             double appliedGainDb,
             double originalPeakDb,
             CancellationToken ct)
         {
             using var reader = new MediaFoundationReader(inputPath);
-            var rendered = BuildChain(reader.ToSampleProvider(), format, gainLinear, intensity);
+            var rendered = BuildChain(reader.ToSampleProvider(), format, gainLinear, intensity, tuning);
 
             // Dither TPDF como último paso, adaptado a la profundidad de salida.
             var dithered = new TpdfDitherSampleProvider(rendered, format.BitsPerSample);
@@ -636,12 +749,18 @@ namespace Remove_Top.Features.Normalization
             double outputLufs = meter.IntegratedLufs;
             string lufsText = double.IsNegativeInfinity(outputLufs) ? "\u2014" : $"{outputLufs:F1}";
 
+            // Tuning dinámico visible: "golpe" = ganancia máx del shaper en dB
+            // (1 + attackAmount); "cuerpo" = % de mezcla paralela.
+            tuning ??= new MasteringTuning();
+            double golpeDb = 20.0 * Math.Log10(1.0 + tuning.TransientAttackAmount);
+            int cuerpoPct = (int)Math.Round(tuning.ParallelMix * 100.0);
+
             return new NormalizationResult
             {
                 FileName = Path.GetFileName(inputPath),
                 InputPath = inputPath,
                 Success = true,
-                Message = $"{MasteringChain.DisplayName(intensity)} \u00b7 Pico {finalPeakDb:F1} dB \u00b7 LUFS {lufsText}",
+                Message = $"{MasteringChain.DisplayName(intensity)} \u00b7 Pico {finalPeakDb:F1} dB \u00b7 LUFS {lufsText} \u00b7 golpe {golpeDb:F1} dB \u00b7 cuerpo {cuerpoPct}%",
                 OriginalPeakDb = originalPeakDb,
                 AppliedGainDb = appliedGainDb,
                 OutputPath = outputPath
@@ -649,16 +768,18 @@ namespace Remove_Top.Features.Normalization
         }
 
         /// <summary>
-        /// Construye la pila: ganancia de normalización → cadena de masterización.
+        /// Construye la pila: ganancia de normalización → cadena de masterización
+        /// con el tuning dinámico por canción.
         /// </summary>
         private static ISampleProvider BuildChain(
-            ISampleProvider source, WaveFormat format, double gainLinear, MasteringIntensity intensity)
+            ISampleProvider source, WaveFormat format, double gainLinear, MasteringIntensity intensity,
+            MasteringTuning tuning)
         {
             var gained = new VolumeSampleProvider(source)
             {
                 Volume = (float)gainLinear
             };
-            return MasteringChain.Build(gained, format, intensity);
+            return MasteringChain.Build(gained, format, intensity, tuning);
         }
 
         /// <summary>

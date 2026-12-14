@@ -3,6 +3,7 @@ using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Input;
 using Remove_Top.Helpers;
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Threading;
@@ -66,24 +67,43 @@ namespace Remove_Top.Features.Organizer
             foreach (var slot in _slots) slot.IsDragOver = false;
         }
 
-        /// <summary>Mueve la canción al slot, registra el deshacer y la quita de la lista.</summary>
-        private async Task MoveToSlotAsync(FolderSlot slot, string droppedPath)
+        /// <summary>
+        /// Mueve al slot una o VARIAS canciones (arrastre con selección
+        /// múltiple). Valida el lote, lo mueve en una sola operación, registra
+        /// cada movimiento para deshacer y refresca la lista UNA sola vez (así
+        /// mover muchas es tan rápido como mover una).
+        /// </summary>
+        private async Task MoveToSlotAsync(FolderSlot slot, string droppedText)
         {
             if (_isBusy || slot.IsEmpty) return;
             string dest = slot.FolderPath!;
+            string destNorm = dest.TrimEnd('\\', '/');
 
-            int idx = FindSongIndex(droppedPath);
-            if (idx < 0)
+            // El arrastre comparte las rutas como texto, una por línea.
+            var droppedPaths = (droppedText ?? "")
+                .Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries)
+                .Select(p => p.Trim())
+                .Where(p => p.Length > 0)
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .ToList();
+
+            // Solo canciones de la lista actual y que no estén ya en el destino.
+            var targets = new List<(int Index, string Path)>();
+            foreach (var dropped in droppedPaths)
             {
-                ShowStatus(InfoBarSeverity.Warning, "Canción no disponible",
-                    "Solo se mueven canciones de la lista actual.");
-                return;
+                int idx = FindSongIndex(dropped);
+                if (idx < 0) continue;
+                string path = _songs[idx];
+                string originDir = Path.GetDirectoryName(path)?.TrimEnd('\\', '/') ?? "";
+                if (string.Equals(originDir, destNorm, StringComparison.OrdinalIgnoreCase))
+                    continue;
+                targets.Add((idx, path));
             }
-            string path = _songs[idx];
-            string originDir = Path.GetDirectoryName(path)?.TrimEnd('\\', '/') ?? "";
-            if (string.Equals(originDir, dest.TrimEnd('\\', '/'), StringComparison.OrdinalIgnoreCase))
+
+            if (targets.Count == 0)
             {
-                ShowStatus(InfoBarSeverity.Informational, "Ya está ahí", "La canción ya está en esa carpeta.");
+                ShowStatus(InfoBarSeverity.Informational, "Nada que mover",
+                    "Las canciones ya están en esa carpeta o no pertenecen a la lista.");
                 return;
             }
 
@@ -91,31 +111,78 @@ namespace Remove_Top.Features.Organizer
             _isBusy = true;
             try
             {
-                if (string.Equals(PlayerBar.CurrentPath, path, StringComparison.OrdinalIgnoreCase))
+                // Libera el archivo si la pista que suena está entre las movidas.
+                if (targets.Any(t => string.Equals(PlayerBar.CurrentPath, t.Path, StringComparison.OrdinalIgnoreCase)))
                 {
                     PlayerBar.StopAndClose();
                     _playingPath = "";
                 }
 
-                var result = await _service.MoveAsync(path, dest, ct);
-                if (!result.Success)
+                bool reporting = true;
+                var progress = new Progress<(int Done, int Total)>(p =>
                 {
-                    ShowStatus(InfoBarSeverity.Error, "No se pudo mover", result.Error);
-                    return;
+                    if (reporting && p.Total > 1)
+                        SongsCountText.Text = $"Moviendo {p.Done}/{p.Total}…";
+                });
+
+                var outcomes = await _service.MoveManyAsync(
+                    targets.Select(t => t.Path).ToList(), dest, progress, ct);
+
+                // Corta el progreso antes de repintar (los Report se encolan y
+                // podrían llegar después de restaurar el contador).
+                reporting = false;
+
+                int moved = 0, failed = 0;
+                var movedPaths = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                for (int i = 0; i < outcomes.Count && i < targets.Count; i++)
+                {
+                    var outcome = outcomes[i];
+                    if (!outcome.Success)
+                    {
+                        failed++;
+                        continue;
+                    }
+
+                    moved++;
+                    movedPaths.Add(outcome.SourcePath);
+                    _journal.Record(slot.Index, new MoveRecord(
+                        OriginPath: outcome.SourcePath,
+                        CurrentPath: outcome.DestPath!,
+                        OriginIndex: targets[i].Index,
+                        MovedAt: DateTime.Now));
                 }
 
-                _journal.Record(slot.Index, new MoveRecord(
-                    OriginPath: path,
-                    CurrentPath: Path.Combine(dest, Path.GetFileName(path)),
-                    OriginIndex: idx,
-                    MovedAt: DateTime.Now));
+                if (moved > 0)
+                {
+                    // Quita de la lista de abajo hacia arriba (no desplaza índices).
+                    for (int i = _songs.Count - 1; i >= 0; i--)
+                    {
+                        if (movedPaths.Contains(_songs[i]))
+                            _songs.RemoveAt(i);
+                    }
 
-                _songs.RemoveAt(idx);
-                PlayerBar.SyncPlaylist(_songs);
-                _page = SongPager.ClampPage(_page, _songs.Count, PageSize);
+                    PlayerBar.SyncPlaylist(_songs);
+                    _page = SongPager.ClampPage(_page, _songs.Count, PageSize);
+                }
+
+                // Siempre repinta: restaura el contador (se usó para "Moviendo n/N…")
+                // y refresca la lista/estado vacío.
                 RebuildPageItems();
-                ShowStatus(InfoBarSeverity.Success, "Canción movida",
-                    "Se movió a la carpeta destino.", "\uE8DE");
+
+                if (failed == 0)
+                {
+                    ShowStatus(InfoBarSeverity.Success,
+                        moved == 1 ? "Canción movida" : $"{moved} canciones movidas",
+                        moved == 1 ? "Se movió a la carpeta destino." : "Se movieron a la carpeta destino.",
+                        "\uE8DE");
+                }
+                else
+                {
+                    ShowStatus(InfoBarSeverity.Warning,
+                        moved == 0 ? "No se pudo mover" : $"{moved} movidas · {failed} sin mover",
+                        moved == 0 ? "Revisa que las canciones sigan en su sitio." : "Algunas no se pudieron mover.",
+                        "\uE7BA");
+                }
             }
             catch (OperationCanceledException) { /* unload de la página */ }
             finally

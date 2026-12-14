@@ -138,7 +138,7 @@
                                         </StackPanel>
 
                                         <ListView x:Name="SongListView"
-                                                  SelectionMode="Single"
+                                                  SelectionMode="Extended"
                                                   IsItemClickEnabled="True"
                                                   ItemClick="SongList_ItemClick"
                                                   RightTapped="SongList_ItemRightTapped"
@@ -154,18 +154,32 @@
                                                             Margin="0,2"
                                                             Background="{ThemeResource LayerFillColorDefaultBrush}">
                                                         <Grid Height="36"
-                                                              ColumnDefinitions="40,*,Auto,Auto"
+                                                              ColumnDefinitions="Auto,40,*,Auto,Auto"
                                                               ColumnSpacing="8">
-                                                            <TextBlock Text="{x:Bind DisplayIndex}"
+                                                            <!-- Quitar de la lista (no toca el disco): x gris discreta como la de los slots -->
+                                                            <Button Grid.Column="0"
+                                                                    Click="DismissSong_Click"
+                                                                    Tapped="InnerButton_Tapped"
+                                                                    Background="Transparent"
+                                                                    BorderThickness="0"
+                                                                    Padding="2,4"
+                                                                    VerticalAlignment="Center"
+                                                                    Opacity="0.8"
+                                                                    ToolTipService.ToolTip="Quitar de la lista">
+                                                                <ic:FluentIcon Icon="Dismiss" IconVariant="Regular" IconSize="Size12"
+                                                                               Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                                                            </Button>
+                                                            <TextBlock Grid.Column="1"
+                                                                       Text="{x:Bind DisplayIndex}"
                                                                        Opacity="0.6"
                                                                        FontSize="12"
                                                                        HorizontalAlignment="Right"
                                                                        VerticalAlignment="Center" />
-                                                            <TextBlock Grid.Column="1"
+                                                            <TextBlock Grid.Column="2"
                                                                        Text="{x:Bind FileName}"
                                                                        TextTrimming="CharacterEllipsis"
                                                                        VerticalAlignment="Center" />
-                                                            <Button Grid.Column="2"
+                                                            <Button Grid.Column="3"
                                                                     Click="PlaySong_Click"
                                                                     Tapped="InnerButton_Tapped"
                                                                     Background="Transparent"
@@ -181,7 +195,7 @@
                                                                                    Visibility="{x:Bind PauseIconVisibility, Mode=OneWay}" />
                                                                 </Grid>
                                                             </Button>
-                                                            <Button Grid.Column="3"
+                                                            <Button Grid.Column="4"
                                                                     Click="DeleteSong_Click"
                                                                     Tapped="InnerButton_Tapped"
                                                                     Background="Transparent"
@@ -225,7 +239,7 @@
                                             </Button>
                                         </StackPanel>
                                         <TextBlock Grid.Column="2"
-                                                   Text="Clic = reproducir · clic derecho = renombrar · arrastra a la derecha para mover"
+                                                   Text="Clic = reproducir · Ctrl/Shift = elegir varias · arrastra a la derecha para mover · clic derecho = renombrar"
                                                    FontSize="11"
                                                    Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                                                    VerticalAlignment="Center" />

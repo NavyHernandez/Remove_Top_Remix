@@ -13,14 +13,18 @@ namespace Remove_Top.Features.Normalization
         Peaking,
 
         /// <summary>Estante de agudos (high-shelf): realza o atenúa todo lo que está por encima de la frecuencia.</summary>
-        HighShelf
+        HighShelf,
+
+        /// <summary>Paso bajo: atenúa las frecuencias por encima de la de corte (anti-alias del excitador).</summary>
+        LowPass
     }
 
     /// <summary>
     /// Filtro biquad de segundo orden implementado con las fórmulas del
     /// "Audio EQ Cookbook" (RBJ) en Forma Directa II Transpuesta.
     /// Cada instancia mantiene su propio estado, por lo que debe crearse una
-    /// por canal. Se usa para el paso alto, el EQ paramétrico y el estante.
+    /// por canal. Se usa para el paso alto/paso bajo, el EQ paramétrico, el
+    /// estante y el anti-alias del excitador.
     /// </summary>
     public sealed class BiQuad
     {
@@ -38,7 +42,7 @@ namespace Remove_Top.Features.Normalization
         /// <summary>
         /// Crea un filtro biquad con los parámetros indicados.
         /// </summary>
-        /// <param name="type">Tipo de filtro (paso alto, peaking o estante de agudos).</param>
+        /// <param name="type">Tipo de filtro (paso alto, paso bajo, peaking o estante de agudos).</param>
         /// <param name="sampleRate">Frecuencia de muestreo de la señal (Hz).</param>
         /// <param name="freq">Frecuencia central o de corte (Hz).</param>
         /// <param name="gainDb">Ganancia en dB (solo usada por peaking y estantes).</param>
@@ -95,6 +99,21 @@ namespace Remove_Top.Features.Normalization
                         a0 = (A + 1.0) - (A - 1.0) * cosW0 + 2.0 * rootA * alpha;
                         a1 = 2.0 * ((A - 1.0) - (A + 1.0) * cosW0);
                         a2 = (A + 1.0) - (A - 1.0) * cosW0 - 2.0 * rootA * alpha;
+                        break;
+                    }
+
+                // Paso bajo (RBJ): atenúa por encima del corte. Lo usa el
+                // excitador a tasa 2× para eliminar contenido > Nyquist antes
+                // de decimar (evita el aliasing del waveshaping).
+                case BiQuadType.LowPass:
+                    {
+                        double alpha = sinW0 / (2.0 * Math.Max(q, 0.1));
+                        b0 = (1.0 - cosW0) / 2.0;
+                        b1 = 1.0 - cosW0;
+                        b2 = (1.0 - cosW0) / 2.0;
+                        a0 = 1.0 + alpha;
+                        a1 = -2.0 * cosW0;
+                        a2 = 1.0 - alpha;
                         break;
                     }
 
@@ -735,6 +754,293 @@ namespace Remove_Top.Features.Normalization
             }
 
             return peak;
+        }
+    }
+
+    /// <summary>
+    /// Excitador armónico: aporta definición/aire real a fuentes opacas
+    /// generando armónicos suaves en la banda alta (presencia y sheen).
+    ///
+    /// Cadena por canal:
+    ///   HPF (solo la banda alta genera armónicos) → upsample ×2 lineal →
+    ///   tanh(drive·x) → LPF 4-polos 0.45·fs @ tasa 2× → decimar → ×mix.
+    /// El oversample ×2 con LPF previo a decimar atenúa los armónicos por
+    /// encima de Nyquist para que no se plieguen (aliasing). La señal moldeada se suma al
+    /// seco: dry + mix·wet, con la envolvente de picos domada después por el
+    /// compresor/limitador de la cadena y la sonoridad re-mida en la 2.ª
+    /// pasada de LUFS.
+    /// </summary>
+    public sealed class ExciterSampleProvider : ISampleProvider
+    {
+        private readonly ISampleProvider _source;
+        private readonly int _channels;
+        private readonly float _drive;
+        private readonly float _mix;
+        private readonly BiQuad[] _hp;       // HPF por canal (tasa 1×)
+        private readonly BiQuad[] _lpA;      // LPF 1/2 por canal (tasa 2×)
+        private readonly BiQuad[] _lpB;      // LPF 2/2 por canal (cascada 4-polos)
+        private readonly float[] _lastHp;    // última muestra con HPF por canal
+        private float[] _up = [];            // scratch de entrada a 2×
+
+        public ExciterSampleProvider(
+            ISampleProvider source,
+            int channels,
+            int sampleRate,
+            double highPassHz,
+            double drive,
+            double mix)
+        {
+            _source = source;
+            _channels = channels;
+            _drive = (float)drive;
+            _mix = (float)mix;
+            _hp = new BiQuad[channels];
+            _lpA = new BiQuad[channels];
+            _lpB = new BiQuad[channels];
+            _lastHp = new float[channels];
+            for (int c = 0; c < channels; c++)
+            {
+                _hp[c] = new BiQuad(BiQuadType.HighPass, sampleRate, highPassHz, 0.0, 0.707, 0.0);
+                // Cascada de 2 LPF (4-polos, -24 dB/oct) a 0.45·fs evaluado a
+                // tasa 2×: por debajo del Nyquist original, así al decimar
+                // queda lo mínimo posible de contenido que se pueda plegar.
+                _lpA[c] = new BiQuad(BiQuadType.LowPass, sampleRate * 2, 0.45 * sampleRate, 0.0, 0.707, 0.0);
+                _lpB[c] = new BiQuad(BiQuadType.LowPass, sampleRate * 2, 0.45 * sampleRate, 0.0, 0.707, 0.0);
+            }
+        }
+
+        public WaveFormat WaveFormat => _source.WaveFormat;
+
+        public int Read(float[] buffer, int offset, int count)
+        {
+            int samplesRead = _source.Read(buffer, offset, count);
+            if (samplesRead <= 0 || _mix <= 0f)
+                return samplesRead;
+
+            int channels = _channels;
+            int upCount = samplesRead * 2;
+            if (_up.Length < upCount)
+                _up = new float[upCount];
+
+            // 1) HPF (1×) + upsample lineal a 2× (mitad entre muestras).
+            for (int i = 0; i < samplesRead; i++)
+            {
+                int c = i % channels;
+                float hp = _hp[c].Process(buffer[offset + i]);
+                float prev = _lastHp[c];
+                _up[i * 2] = 0.5f * (prev + hp);
+                _up[i * 2 + 1] = hp;
+                _lastHp[c] = hp;
+            }
+
+            // 2) tanh a 2×, 3) LPF 4-polos y decimación (se emite la muestra
+            //    impar; la par solo mantiene el estado de los filtros) y
+            //    suma del wet al seco.
+            for (int i = 0; i < samplesRead; i++)
+            {
+                int c = i % channels;
+                _lpA[c].Process(_lpB[c].Process(_up[i * 2]));
+                float filtered = _lpA[c].Process(_lpB[c].Process(_up[i * 2 + 1]));
+                float wet = MathF.Tanh(_drive * filtered);
+                buffer[offset + i] += _mix * wet;
+            }
+
+            return samplesRead;
+        }
+    }
+
+    /// <summary>
+    /// Transient shaper estéreo-enlazado: realza el ataque de los golpes
+    /// (bombo, snare, percusión) y recorta levemente la cola. Calcula dos
+    /// envolventes del pico (rápida y lenta); la diferencia indica el onset
+    /// (fast > slow) o la cola (slow > fast) y de ahí sale la ganancia:
+    ///   onset: gain = 1 + attackAmount · (diff / fast)  → sube el golpe
+    ///   cola:  gain = 1 + sustainAmount · (diff / slow) → &lt; 1, aprieta
+    /// La misma ganancia se aplica a todos los canales (enlazado) para no
+    /// desplazar la imagen estéreo. Los amounts llegan del tuning por
+    /// canción (<see cref="MasteringTuning"/>) y están acotados a un rango
+    /// seguro; la 2.ª pasada de LUFS re-mide el aporte total.
+    /// </summary>
+    public sealed class TransientShaperSampleProvider : ISampleProvider
+    {
+        private readonly ISampleProvider _source;
+        private readonly int _channels;
+        private readonly float _attackAmount;
+        private readonly float _sustainAmount;
+        private readonly float _fastAttackCoeff;
+        private readonly float _fastReleaseCoeff;
+        private readonly float _slowAttackCoeff;
+        private readonly float _slowReleaseCoeff;
+
+        // Envolventes del pico enlazado (una sola, compartida por canales).
+        private float _fast;
+        private float _slow;
+
+        /// <summary>
+        /// Crea un transient shaper con detector de pico enlazado y dos
+        /// envolventes (rápida/lenta). attackAmount/sustainAmount típicos
+        /// 0.15-0.55 y 0.03-0.22 (los pone el tuner por canción).
+        /// </summary>
+        public TransientShaperSampleProvider(
+            ISampleProvider source,
+            int channels,
+            int sampleRate,
+            double attackAmount,
+            double sustainAmount,
+            double fastAttackMs,
+            double fastReleaseMs,
+            double slowAttackMs,
+            double slowReleaseMs)
+        {
+            _source = source;
+            _channels = channels;
+            _attackAmount = (float)Math.Clamp(attackAmount, 0.0, 0.8);
+            _sustainAmount = (float)Math.Clamp(sustainAmount, 0.0, 0.5);
+            _fastAttackCoeff = (float)Math.Exp(-1.0 / (Math.Max(fastAttackMs, 0.05) / 1000.0 * sampleRate));
+            _fastReleaseCoeff = (float)Math.Exp(-1.0 / (Math.Max(fastReleaseMs, 0.5) / 1000.0 * sampleRate));
+            _slowAttackCoeff = (float)Math.Exp(-1.0 / (Math.Max(slowAttackMs, 0.5) / 1000.0 * sampleRate));
+            _slowReleaseCoeff = (float)Math.Exp(-1.0 / (Math.Max(slowReleaseMs, 5.0) / 1000.0 * sampleRate));
+        }
+
+        public WaveFormat WaveFormat => _source.WaveFormat;
+
+        public int Read(float[] buffer, int offset, int count)
+        {
+            int samplesRead = _source.Read(buffer, offset, count);
+            int frames = samplesRead / _channels;
+
+            for (int f = 0; f < frames; f++)
+            {
+                int baseIdx = offset + f * _channels;
+
+                float peak = 0f;
+                for (int c = 0; c < _channels; c++)
+                {
+                    float a = Math.Abs(buffer[baseIdx + c]);
+                    if (a > peak) peak = a;
+                }
+
+                // Envolventes rápida/lenta del pico enlazado (coeficientes
+                // igales a los del compresor: 1 - exp(-1/(t·fs))).
+                float fa = peak > _fast ? _fastAttackCoeff : _fastReleaseCoeff;
+                float sa = peak > _slow ? _slowAttackCoeff : _slowReleaseCoeff;
+                _fast = fa * _fast + (1f - fa) * peak;
+                _slow = sa * _slow + (1f - sa) * peak;
+
+                // Ganancia: onset (diff ≥ 0) realzado, cola (diff < 0) recortada.
+                float diff = _fast - _slow;
+                float gain;
+                if (diff >= 0f)
+                    gain = 1f + _attackAmount * (diff / (_fast + 1e-9f));
+                else
+                    gain = 1f + _sustainAmount * (diff / (_slow + 1e-9f));
+
+                for (int c = 0; c < _channels; c++)
+                    buffer[baseIdx + c] *= gain;
+            }
+
+            return samplesRead;
+        }
+    }
+
+    /// <summary>
+    /// Compresión paralela estilo "New York": deja el seco al 100 % y suma
+    /// una copia fuertemente comprimida (umbral bajo, ratio alto) con mezcla
+    /// configurable. Aporta cuerpo/densidad a la cola sin tocar el ataque
+    /// (el seco domina los transientes). Reutiliza
+    /// <see cref="CompressorSampleProvider"/> con settings agresivos; el
+    /// makeup interno compensa la fuerte reducción para que el wet aporte
+    /// nivel audible al mezclarse. La mezcla la pone el tuner por canción
+    /// (<see cref="MasteringTuning.ParallelMix"/>).
+    /// </summary>
+    public sealed class ParallelCompressorSampleProvider : ISampleProvider
+    {
+        private readonly ISampleProvider _source;
+        private readonly int _channels;
+        private readonly float _mix;
+        private readonly CompressorSampleProvider _wet;
+        private readonly MemorySource _dryCopy;
+        private float[] _wetBuffer = Array.Empty<float>();
+
+        public ParallelCompressorSampleProvider(
+            ISampleProvider source,
+            int channels,
+            int sampleRate,
+            double thresholdDb,
+            double ratio,
+            double attackMs,
+            double releaseMs,
+            double makeupDb,
+            double mix)
+        {
+            _source = source;
+            _channels = channels;
+            _mix = (float)Math.Clamp(mix, 0.0, 0.6);
+            _dryCopy = new MemorySource(channels, sampleRate);
+            _wet = new CompressorSampleProvider(_dryCopy, channels, sampleRate,
+                thresholdDb, ratio, attackMs, releaseMs, makeupDb);
+        }
+
+        public WaveFormat WaveFormat => _source.WaveFormat;
+
+        public int Read(float[] buffer, int offset, int count)
+        {
+            int samplesRead = _source.Read(buffer, offset, count);
+            if (samplesRead <= 0 || _mix <= 0f)
+                return samplesRead;
+
+            // 1) Copia del seco para alimentar el compresor húmedo.
+            if (_dryCopy.Data.Length < samplesRead)
+                _dryCopy.Data = new float[samplesRead];
+            Array.Copy(buffer, offset, _dryCopy.Data, 0, samplesRead);
+            _dryCopy.Reset(samplesRead);
+
+            // 2) Compresión de la copia (bloque completo, misma longitud).
+            if (_wetBuffer.Length < samplesRead)
+                _wetBuffer = new float[samplesRead];
+            int wetRead = _wet.Read(_wetBuffer, 0, samplesRead);
+            int n = Math.Min(samplesRead, wetRead);
+
+            // 3) Mezcla clásica: seco al 100 % + mix·wet.
+            for (int i = 0; i < n; i++)
+                buffer[offset + i] += _mix * _wetBuffer[i];
+
+            return samplesRead;
+        }
+
+        /// <summary>
+        /// Fuente en memoria que devuelve un bloque pre-copiado y permite
+        /// reiniciar la posición entre lecturas (alimenta al wet cada bloque).
+        /// </summary>
+        private sealed class MemorySource : ISampleProvider
+        {
+            private int _position;
+
+            public MemorySource(int channels, int sampleRate)
+            {
+                WaveFormat = WaveFormat.CreateIeeeFloatWaveFormat(sampleRate, channels);
+            }
+
+            public float[] Data = Array.Empty<float>();
+
+            public WaveFormat WaveFormat { get; }
+
+            public int Length { get; private set; }
+
+            public void Reset(int length)
+            {
+                _position = 0;
+                Length = length;
+            }
+
+            public int Read(float[] buffer, int offset, int count)
+            {
+                int n = Math.Min(count, Length - _position);
+                if (n <= 0) return 0;
+                Array.Copy(Data, _position, buffer, offset, n);
+                _position += n;
+                return n;
+            }
         }
     }
 

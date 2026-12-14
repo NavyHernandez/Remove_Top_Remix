@@ -27,6 +27,21 @@ namespace Remove_Top.Features.Downloader
             if (Contains(text, "download-timeout"))
                 return "La descarga tard\u00f3 demasiado. Revisa tu conexi\u00f3n e intenta de nuevo.";
 
+            // Error interno de yt-dlp al leer el reproductor de YouTube
+            // ("new_player_ytcfg"): no es culpa del enlace ni de la red.
+            if (Contains(text, "new_player_ytcfg") || Contains(text, "UnboundLocalError") ||
+                Contains(text, "cannot access local variable"))
+                return "YouTube cambi\u00f3 la forma de entregar el audio y esta versi\u00f3n no pudo leerla. Actualiza la app a la \u00faltima versi\u00f3n e intenta de nuevo.";
+
+            // El archivo de cookies no tiene el formato que yt-dlp espera (p. ej.
+            // BOM UTF-8): la sesión no se pudo usar.
+            if (Contains(text, "netscape format cookies") || Contains(text, "cookie file entry"))
+                return "La sesi\u00f3n de YouTube no se pudo leer. Vuelve a conectar tu cuenta en la tarjeta de sesi\u00f3n e intenta de nuevo.";
+
+            // YouTube no entregó el reproductor en este intento (transitorio).
+            if (Contains(text, "page needs to be reloaded"))
+                return "YouTube no entreg\u00f3 el audio en este intento. Espera un momento e intenta de nuevo.";
+
             // Causas definitivas primero (reintentar no ayuda): el orden importa
             // porque "login required" también aparece en videos con restricción.
             if (Contains(text, "private video") || Contains(text, "video unavailable") ||

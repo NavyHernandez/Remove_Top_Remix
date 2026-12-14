@@ -11,8 +11,10 @@ namespace Remove_Top.Features.DuplicateRemoval
     public class DuplicateScanResult
     {
         /// <summary>
-        /// Grupos con contenido idéntico (mismo hash, Exact) o con el mismo
-        /// nombre normalizado (misma canción, SameName). Ambos quedan marcados.
+        /// Grupos con contenido idéntico (mismo hash, Exact), con el mismo
+        /// nombre normalizado (misma canción, SameName), por nombre contenido
+        /// (SubsetMatch) o por huella acústica (AcousticMatch). Todos quedan
+        /// marcados y se muestran en la pestaña "Exactos".
         /// </summary>
         public List<DuplicateGroup> ExactGroups { get; set; } = [];
 

@@ -13,12 +13,15 @@ namespace Remove_Top.Features.DuplicateRemoval
     /// Servicio de detección de archivos duplicados.
     /// Escanea de forma recursiva una o varias carpetas (máx. MaxFilesToScan)
     /// y agrupa el resultado ejecutando los detectores por prioridad:
-    /// misma canción por nombre normalizado (SameName) → exactos por hash →
+    /// misma canción por nombre normalizado (SameName) → nombre contenido
+    /// (SubsetMatch) → exactos por hash → HUELLA ACÚSTICA (Chromaprint) →
     /// palabra clave. Cada archivo cae en un único grupo. El hash SHA-256 solo
     /// se calcula (en paralelo) para los archivos NO reclamados por nombre y
     /// con tamaño repetido, lo que reduce mucho el trabajo en bibliotecas
-    /// musicales (la mayoría de los duplicados comparten nombre).
-    /// Mantiene separada la detección de archivos dañados (&lt; MinValidFileSizeBytes).
+    /// musicales (la mayoría de los duplicados comparten nombre); la huella
+    /// acústica cubre después la misma GRABACIÓN con nombres y codificaciones
+    /// distintas. Mantiene separada la detección de archivos dañados
+    /// (&lt; MinValidFileSizeBytes).
     /// </summary>
     public class DuplicateScanner
     {
@@ -96,19 +99,23 @@ namespace Remove_Top.Features.DuplicateRemoval
         /// <summary>
         /// Escanea la carpeta (incluyendo subcarpetas), analiza hasta
         /// MaxFilesToScan archivos y agrupa los duplicados: misma canción por
-        /// nombre normalizado (SameName, marcados), exactos por hash y posibles
-        /// por palabra clave. Los grupos por nombre y por palabra se verifican
-        /// después con la duración real de los archivos de audio
-        /// (DurationVerifier). Por rendimiento el hash SHA-256 solo se calcula
-        /// para los archivos cuyo tamaño se repite entre los no reclamados por
-        /// nombre, y en paralelo. Reporta fases y avance mediante IProgress y
-        /// soporta cancelación.
+        /// nombre normalizado (SameName, marcados), nombre contenido
+        /// (SubsetMatch), exactos por hash y la MISMA GRABACIÓN por huella
+        /// acústica (AcousticMatch, marcados) entre lo que queda; los posibles
+        /// por palabra clave cierran el pipeline. Los grupos por nombre,
+        /// contenido y huella se verifican después con la duración real de los
+        /// archivos de audio (DurationVerifier). Por rendimiento el hash
+        /// SHA-256 solo se calcula para los archivos cuyo tamaño se repite
+        /// entre los no reclamados por nombre, y en paralelo; las huellas
+        /// Chromaprint solo se generan para el audio NO reclamado (viven solo
+        /// en memoria durante el escaneo). Reporta fases y avance mediante
+        /// IProgress y soporta cancelación.
         ///
-        /// TODO el pipeline (enumeración, tamaños, detectores, hashes y
-        /// duraciones) se ejecuta en un HILO DE FONDO: la UI queda responsive y
-        /// el Progress&lt;T&gt; (que captura el SynchronizationContext de la UI)
-        /// actualiza el texto de fase en vivo. Antes la enumeración y la
-        /// detección corrían en el hilo de la UI, por lo que una carpeta
+        /// TODO el pipeline (enumeración, tamaños, detectores, hashes, huellas
+        /// y duraciones) se ejecuta en un HILO DE FONDO: la UI queda
+        /// responsive y el Progress&lt;T&gt; (que captura el SynchronizationContext
+        /// de la UI) actualiza el texto de fase en vivo. Antes la enumeración y
+        /// la detección corrían en el hilo de la UI, por lo que una carpeta
         /// grande/lenta dejaba la interfaz congelada en "Leyendo tamaños...".
         /// </summary>
         public Task<DuplicateScanResult> ScanAsync(
@@ -226,6 +233,25 @@ namespace Remove_Top.Features.DuplicateRemoval
             var exactByHashGroups = new ExactHashDetector().Detect(remainingForHash).ToList();
             used.UnionWith(CollectPaths(exactByHashGroups));
 
+            // Fase 2.5: HUELLA ACÚSTICA (Chromaprint vía fpcalc) — captura la
+            // MISMA GRABACIÓN con nombres y/o codificaciones distintas: el
+            // hash falla (bytes distintos) y el nombre ni siquiera coincide.
+            // Solo se analiza AUDIO no reclamado por las fases anteriores; si
+            // no hay 2 archivos comparables, o no se puede aprovisionar fpcalc
+            // (p. ej. sin conexión la primera vez), la fase se omite y los
+            // archivos siguen el camino normal (palabra clave).
+            IReadOnlyList<DuplicateGroup> acousticGroups = [];
+            var remainingForAcoustic = valid
+                .Where(r => !used.Contains(r.FilePath))
+                .Where(r => DurationVerifier.IsAudioPath(r.FilePath))
+                .ToArray();
+            if (remainingForAcoustic.Length >= 2)
+            {
+                acousticGroups = await new AcousticFingerprintDetector()
+                    .DetectAsync(remainingForAcoustic, progress, cancellationToken);
+                used.UnionWith(CollectPaths(acousticGroups));
+            }
+
             var remainingByKeyword = valid.Where(r => !used.Contains(r.FilePath)).ToArray();
             progress.Report(new ScanProgress { Phase = "Agrupando por palabras clave..." });
             var keywordGroups = new KeywordDetector().Detect(remainingByKeyword).ToList();
@@ -236,8 +262,10 @@ namespace Remove_Top.Features.DuplicateRemoval
             //     degrade el ítem a desmarcado para evitar títulos idénticos de
             //     canciones distintas).
             //   - Keyword: elimina falsos positivos por duración muy distinta.
+            //   - AcousticMatch (huella): confirma por tamaño o duración ±10 %
+            //     (cubre radio-edits que comparten el prefijo analizado).
             var verified = await DurationVerifier.VerifyAsync(
-                byNameGroups.Concat(subsetGroups).Concat(keywordGroups).ToList(),
+                byNameGroups.Concat(subsetGroups).Concat(acousticGroups).Concat(keywordGroups).ToList(),
                 progress,
                 cancellationToken);
 
@@ -246,13 +274,18 @@ namespace Remove_Top.Features.DuplicateRemoval
                     g.Duplicates[0].MatchKind == DuplicateMatchKind.SameName)).ToList();
             var possibleGroups = verified.Where(g => g.Duplicates.Count > 0 &&
                 g.Duplicates[0].MatchKind != DuplicateMatchKind.SameName &&
-                g.Duplicates[0].MatchKind != DuplicateMatchKind.SubsetMatch).ToList();
+                g.Duplicates[0].MatchKind != DuplicateMatchKind.SubsetMatch &&
+                g.Duplicates[0].MatchKind != DuplicateMatchKind.AcousticMatch).ToList();
             var subsetGroupsResult = verified.Where(g => g.Duplicates.Count > 0 &&
                 g.Duplicates[0].MatchKind == DuplicateMatchKind.SubsetMatch).ToList();
+            var acousticGroupsResult = verified.Where(g => g.Duplicates.Count > 0 &&
+                g.Duplicates[0].MatchKind == DuplicateMatchKind.AcousticMatch).ToList();
 
             return new DuplicateScanResult
             {
-                ExactGroups = exactGroups.Concat(subsetGroupsResult).ToList(),
+                // Exactos: hash + misma canción por nombre + nombre contenido +
+                // huella acústica (los 4 son coincidencias de alta confianza).
+                ExactGroups = exactGroups.Concat(subsetGroupsResult).Concat(acousticGroupsResult).ToList(),
                 PossibleGroups = possibleGroups,
                 DamagedFiles = DamagedFileDetector.Detect(damagedRecords),
                 ScannedFiles = total,

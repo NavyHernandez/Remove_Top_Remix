@@ -793,3 +793,136 @@ Al instalar la app en otra PC aparecía el error "Required components of the Win
 - **Lección**: escapes `\u2713` literales en la fuente C# rompen el `oldString` del tool de edición (la tabla del char no la convierte en terminal) — usar subcadenas que no incluyan el escape.
 - Pendiente de prueba manual: F5 → Organizar (recursivo, play/pausa por fila, toast con icono), Etiquetas/Duplicados (tras terminar/eliminar solo resultados + "Limpiar" y restauración), Edición Rápida (badge "✓ Cambios aplicados" visible tras aplicar).
 
+
+---
+
+## 2026-10-27 — Stems: optimización mayor (single-file htdemucs, 1 sesión, 1 canción)
+
+**Agente:** opencode (mimo-v2.6-flash-free)
+
+### Contexto
+El usuario reportó que la Extracción de Stems "casi rompe la laptop": consumo de RAM/VRAM/CPU excesivo. Investigación + decisión del usuario: modelo **single-file htdemucs** (fp16) + **1 canción a la vez** + **solo Voz por defecto**.
+
+### Problemas detectados (código anterior)
+1. **Bag de 4 especialistas FT** (`htdemucs_ft_*.onnx`, 4×316 MB = 1.26 GB): hasta 4 `InferenceSession` simultáneas en el singleton `App.VocalSeparator` **sin nunca liberar** → 1.5–2.5 GB residentes (en iGPU, VRAM compartida agotada).
+2. **Memoria de audio**: `List<float>` + copia intercalada + `mix[2]` + buffers `outL/outR` de los 4 stems completos ≈ **~700 MB** por canción de 5 min, con el `MediaFoundationReader` bloqueado durante todo el procesamiento.
+3. **CPU**: `IntraOpNumThreads = ProcessorCount` (todos los cores al 100 %), prioridad normal → sistema inutilizable durante minutos.
+4. **4 inferencias por chunk** (1 por especialista) en vez de 1 pasada.
+
+### Cambios aplicados
+- **`ModelDownloader.cs` (reescrito)**: modelo único `htdemucs_fp16weights.onnx` (166 MB, `StemSplitio/htdemucs-onnx`, misma velocidad/RAM de runtime que fp32); descarga a `.tmp` + rename (evita modelo a medias); `MinValidSize = 50 MB`; **`CleanupLegacyModels()`** borra el bag FT anterior (~1.26 GB liberados); se llama en el init de la página y tras descargar.
+- **`VocalSeparator.cs` (reescrito)**: **1 sola sesión** (`_session`, no dict de 4); `EnsureModelLoadedAsync()` (antes `EnsureStemsLoadedAsync`); **`UnloadModel()`** libera la sesión; por chunk **una sola inferencia** → filas del tensor `[1,4,2,N]` de los stems seleccionados; **deinterleave directo** al leer (sin copia intercalada, con `ArrayPool` y capacidad estimada por `TotalTime`); reader se libera tras leer; `left/right = null` tras OLA; cada `outL/outR` se libera al escribir su WAV; **CPU fallback con `max(1, ProcessorCount−2)` hilos**; **prioridad `BelowNormal`** durante `ProcessFilesAsync` (restaura en `finally`); **throttle de progreso ~10/s** (antes un `Report` por stem×chunk inundaba el UI thread); `CurrentIndex` del progreso por archivo ahora 1-based.
+- **`VocalRemovalPage`**: default **solo Voz** marcada (drums/bass/melody off); textos de descarga **"~166 MB"** / "1 modelo" (XAML + code-behind); **`Unloaded` → `UnloadModel()`** si no hay lote en curso — *importante*: MainWindow asigna `ContentFrame.Content` sin `Frame.Navigate`, por eso `OnNavigatedFrom` NO sirve (se probó primero y se corrigió); contador de cola 1/1 y mensaje "Se procesará 1 de N archivo(s)".
+- **`AppLimits.cs`**: `VocalRemovalMaxFilesPerBatch = 1`; `VocalRemovalPageDescription` singular ("Una canción a la vez.").
+- **`AGENTS.md`**: fila de Stems, stack IA, árbol del proyecto, tabla de límites.
+
+### Verificación
+- XAML bien formado (parse XML); greps de API vieja sin restos (`EnsureStemsLoadedAsync` eliminado); referencias nuevas (`EnsureModelLoadedAsync`, `UnloadModel`, `CleanupLegacyModels`) coherentes.
+- **Sin build** (AGENTS: builds solo con pedido explícito).
+
+### Pendiente de prueba manual (F5)
+1. Primera ejecución: descarga ~166 MB → carpeta del modelo con `htdemucs_fp16weights.onnx`; si había `htdemucs_ft_*.onnx`, se borran.
+2. Extraer solo voz de una canción → 1 sesión, CPU no al 100 %, RAM estable; salida en `OneDj_Stems`.
+3. Marcar los 4 stems → una sola pasada por chunk (más rápido que antes).
+4. Navegar a otra función → memoria liberada (UnloadModel en `Unloaded`).
+5. Subir carpeta con varios archivos → cola muestra "Se procesará 1 de N…".
+
+## 2026-10-28 — Normalizar: análisis en paralelo (4 decodes) + tabla con placeholders y progreso n/N
+
+**Agente:** opencode (mimo-v2.6-flash-free)
+
+### Contexto
+El usuario reportó que al cargar más de ~5 archivos en Normalizar la preparación tardaba mucho; carpeta de prueba: `F:\Musik\bombas\Marabú` (28 MP3). Decisión del usuario: **solo acelerar la preparación (análisis)**; el procesamiento (botón Normalizar) queda secuencial.
+
+### Problemas detectados (código anterior)
+1. **`AudioNormalizer.AnalyzeFilesAsync` analizaba 1 archivo a la vez** (for + await secuencial): cada MP3 se decodificaba entero para medir el pico → 28 archivos ≈ 28 decodes en cadena (decenas de segundos, peor en discos externos como F:).
+2. **La tabla no mostraba nada hasta terminar todo** (las filas se cargaban con `AddRange` al final) y la barra era **indeterminada** sin contador n/N → sensación de "congelado".
+
+### Cambios aplicados
+- **`AudioNormalizer.cs`**: `AnalyzeFilesAsync` ahora usa `Parallel.ForEachAsync` con DOP `min(ProcessorCount, 4)` (const `AnalyzeMaxParallelism = 4`); preserva el orden de filas (`results[i]` por índice); mantiene el **timeout de 20 s por archivo** (`WaitAsync`, el atascado sigue quedando en rojo sin frenar al resto) y la semántica de cancelación (lanza `OperationCanceledException`). Nuevo DTO **`AnalysisProgress { Result, Index, Completed, Total }`**; `AnalysisResult` gana `Pending` + fábrica **`Queued(filePath)`** (icono `Icon.Clock`, pico "…", tooltip "En cola…").
+- **`NormalizationPage.cs`**: al cargar se **siembran placeholders** en `_analysisAll`/`_analysisResults` (la tabla se ve llena al instante); el callback de progreso reemplaza la fila por **índice global** (`seedOffset + Index`, compensa el modo append de sueltas) y actualiza la barra **determinada** + estado `Analizando n/N · archivo`; el merge final reemplaza placeholders por el array devuelto (sin duplicar en append; se quitó el `AddRange` viejo). El "x" de fila sigue deshabilitado durante el análisis (guard existente en `RemoveAnalysisItem_Click`).
+- **`AGENTS.md`**: fila de Normalización actualizada.
+- **`NormalizationPage` (mensajes de espera)**: al cargar muestra "Preparando tu carpeta..." (arriba) + "Estamos midiendo el nivel de audio de cada canción para calcular la normalización. Suele tardar unos segundos." (debajo de la lista, sustituido por el resumen al terminar); durante el análisis el status se actualiza a "Preparando n/N · archivo". (Los WAV truncados de cancelaciones se conservan a propósito: la validación de "ya procesado" por cabecera RIFF es una optimización correcta.)
+
+### Verificación
+- Greps: sin restos de la firma vieja (`IProgress<AnalysisResult>`); referencias nuevas coherentes (`AnalysisProgress`, `Queued`, `AnalyzeMaxParallelism`); llaves balanceadas en ambos archivos (el desbalance de paréntesis en comentarios de `AudioNormalizer.cs` ya existía en HEAD).
+- **Sin build** (AGENTS: builds solo con pedido explícito).
+
+### Pendiente de prueba manual (F5)
+1. Cargar `F:\Musik\bombas\Marabú` → 28 filas placeholder (reloj) al instante, barra `n/N` y filas que se llenan conservando el orden de la carpeta.
+2. Tiempo de preparación: debe bajar de decenas de segundos a pocos segundos (~3–4×).
+3. Cancelar a mitad de análisis → reset limpio (botón Cancelar).
+4. Soltar canciones sueltas tras una carpeta (append) → placeholders solo de las nuevas, sin duplicados.
+5. Tras el análisis: play/"x" de fila, preview y botón Normalizar como antes.
+
+## 2026-12-08 — Descargas: fix del fallo total de yt-dlp + cookies sin BOM + errores claros
+
+### Contexto
+El usuario reportó que un enlace de YouTube (`ouPr1X0UySQ`) fallaba. En `crash.log` **todas** las descargas fallaban con `ERROR: cannot access local variable 'new_player_ytcfg' where it is not associated with a value`.
+
+### Causa raíz (reproducida con el Python embebido)
+1. **Bug interno de yt-dlp**: la cadena principal `web,web_embedded,tv,web_safari,mweb` procesa `web` primero (que es el cliente de la página) y deja `new_player_ytcfg` sin asignar → `UnboundLocalError` en `_video.py:3124`. Afectaba a **cualquier** enlace, con o sin sesión.
+2. **Cookies rechazadas**: `youtube_cookies.txt` se escribía con `Encoding.UTF8` (con **BOM**); yt-dlp respondía `does not look like a Netscape format cookies file` y nunca usaba la sesión del usuario.
+3. **Bytecode viejo**: el runtime reportaba `yt-dlp 2026.08.19` aunque el wheel instalado era `2026.12.06` (el `.pyc` de `version.py` seguía "válido" por el mtime fijo de los wheels).
+
+### Cambios aplicados
+- **`YtDlpService.PrimaryClientChain`** → `"default"` (conjunto que elige yt-dlp): evita el `UnboundLocalError` y descarga bien con PO tokens + cookies. Fallbacks (`tv,web_safari,mweb` → `android`) intactos.
+- **`YouTubeSession.ExportCookiesAsync`**: escribe el cookies.txt con `new UTF8Encoding(false)` (sin BOM). **`HasFreshCookies`** migra automáticamente el archivo viejo con BOM (conserva la fecha).
+- **`ToolManager`**: tras instalar/actualizar un wheel purga `__pycache__` del paquete una vez por versión (sello `*.pycache.stamp`), evitando la versión mezclada de yt-dlp.
+- **`DownloadErrorText`**: nuevos mensajes claros para el `UnboundLocalError` ("YouTube cambió la forma de entregar el audio…"), cookies ilegibles ("Vuelve a conectar tu cuenta…") y "page needs to be reloaded" (transitorio).
+
+### Verificación (manual, con el Python embebido)
+- Cadena `web,...` → `UnboundLocalError` (reproducido).
+- Cadena `default` + cookies sin BOM + PO http → descarga y convierte a WAV correctamente (probado 3 veces).
+- `default` anónimo → descarga correctamente (con bot-check intermitente de YouTube).
+
+### Pendiente de prueba manual (F5)
+1. Descargar el enlace reportado y otro cualquiera → deben completar.
+2. Si había sesión de YouTube, ya no debe pedir re-login por el BOM (el archivo se migra solo).
+3. Forzar un fallo (URL inválida) → mensaje claro en la fila.
+
+## 2026-12-08 — Organizar: mover varias canciones de una vez (selección múltiple + lote)
+
+### Contexto
+El usuario reportó que con ~100 canciones mover de forma rápida era lento: la lista estaba en `SelectionMode="Single"` y solo se arrastraba **una** canción por operación (`List_DragItemsStarting` usaba `e.Items[0]`), con un repintado completo de la lista por cada movimiento.
+
+### Cambios aplicados
+- **`OrganizerPage.xaml`**: `SongListView` pasa a `SelectionMode="Extended"` (Ctrl/Shift). Hint actualizado.
+- **`OrganizerPage.xaml.cs`**: `List_DragItemsStarting` comparte TODAS las rutas arrastradas (una por línea); `SongList_ItemClick` no reproduce cuando hay selección múltiple (`SelectedItems.Count > 1`).
+- **`OrganizerPage.Slots.cs`**: `MoveToSlotAsync` acepta texto multi-línea, filtra a la lista actual/evita el mismo destino y llama al lote; registra cada movimiento en `MoveJournal`, quita las movidas de `_songs` y hace **un solo** `RebuildPageItems`. Muestra "Moviendo n/N…" en el contador (con corte antes de repintar).
+- **`OrganizerService.cs`**: nuevo `MoveManyAsync` (valida el lote: existencia, mismo destino, colisiones con la carpeta y nombres repetidos dentro del lote) y ejecuta con `Parallel.ForEachAsync` DOP `min(ProcessorCount, 4)`; nuevo `MoveOutcome`. Se extrajo `MoveCore` (mismo volumen `File.Move`; entre volúmenes copia+borrado con rollback) reutilizado por `MoveAsync`.
+
+### Por qué es rápido
+- Mover N canciones es **una** operación de UI (un arrastre) en vez de N.
+- Mismo volumen: `File.Move` es un renombre (instantáneo); antes ya lo era, pero se pagaba el arrastre/repintado por canción.
+- Entre volúmenes: hasta 4 copias concurrentes y un único repintado.
+
+### Verificación
+- Revisión de firmas y `using`s (Linq/Threading.Tasks presentes); sin build (AGENTS: builds solo con pedido explícito).
+- Pendiente de prueba manual (F5): cargar una carpeta con ~100 canciones, seleccionar varias (Ctrl/Shift) y arrastrarlas a un slot; verificar que se mueven todas, que el historial permite deshacer y que Ctrl/Shift no inicia reproducción.
+
+---
+
+## 2026-12-13 — Renombrado Masivo y Edición Rápida (patrones 50, separadores, X/arrastre y deshacer general)
+
+### Contexto
+Ajustes pedidos por el dueño en dos funcionalidades: subir el tope de patrones del Renombrado Masivo y mejorar la limpieza de separadores; y en Edición Rápida quitar el reordenador de partes (nadie lo usaba), reemplazar el check de guía por una "x" para quitar filas, permitir reordenar arrastrando el icono y recuperar un "Deshacer" que sirva para toda la funcionalidad (herramientas y edición manual).
+
+### Cambios aplicados
+- **Renombrado Masivo**
+  - `AppLimits.BatchRenameMaxPatterns`: **35 → 50** (la UI y el aviso se generan desde ahí).
+  - Check **"Convertir guiones (_ -) en espacios"** (activo por defecto): `FileRenamer` gana `replaceSeparatorsWithSpace`; los patrones que son solo separadores no se borran y todo `_`/`-` se vuelve espacio antes de colapsar. `Hola_mi_amor` → `Hola mi amor` (antes `Holamiamor`).
+  - Popup **"Patrón duplicado"** (velo + tarjeta con `BounceEase`) al intentar agregar un patrón existente (comparación con `AccentFolder.AreEquivalent`). La sugerencia IA sigue agregando en lote sin popup.
+- **Edición Rápida**
+  - Eliminado el reordenador de partes: se quitaron la sección/botón/chips/guía y se borraron `NamePartReorderer.cs` y `ChipBackgroundConverter.cs`; se quitó `IsGuide` del modelo.
+  - El check de guía se reemplazó por una **"x"** pequeña (icono `Dismiss`, naranja `#E67E22`) que quita la canción de la lista sin tocar el disco.
+  - **Reordenar por arrastre**: el icono de documento va dentro de `DragHandleGrid` (deriva de `Grid`, cursor de mano); la lista usa `CanReorderItems`/`CanDragItems`/`AllowDrop`.
+  - Menú de caso ampliado: **"Quitar prefijo numérico (1-100)"** (`15-113 …` → `113 …`, `05-107 …` → `107 …`) y **"Enumerar canciones (01, 02...)"** (antepone `01 - `, `02 - `… según la posición, sin apilar).
+  - **Deshacer general** (`UndoButton`): pila de snapshots (máx. 100) que revierte el último cambio de cualquier herramienta y **también las ediciones manuales** (captura en `GotFocus`, apila en el primer `TextChanged`; `_suppressUndo` ignora cambios programáticos). Se limpia al recargar/limpiar/aplicar.
+
+### Verificación
+- `AGENTS.md` actualizado (filas, detalle, árbol, tabla de límites).
+- Sin build (AGENTS: builds solo con pedido explícito). Pendiente de prueba manual (F5):
+  1. Renombrar masivo con `_`/`-` y el check activo/apagado.
+  2. Agregar un patrón repetido → popup.
+  3. Edición Rápida: "x" por fila, arrastrar el icono para reordenar, quitar prefijo/enumerar y Deshacer tras una edición manual.

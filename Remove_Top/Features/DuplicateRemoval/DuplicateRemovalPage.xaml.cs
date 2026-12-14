@@ -33,6 +33,12 @@ namespace Remove_Top.Features.DuplicateRemoval
         private readonly ObservableCollection<DuplicateItem> _possibleItems = [];
         private readonly ObservableCollection<DuplicateItem> _damagedItems = [];
         private readonly ObservableCollection<DeletionResult> _deletionResults = [];
+        // Vista agrupada de Exactos/Posibles: cada grupo es un encabezado
+        // (coincidencia · N copias · tamaño) con sus copias anidadas debajo.
+        // Los ítems viven en ambas colecciones (plana + agrupada); la plana
+        // es la maestra para contadores, selección y borrado.
+        private readonly ObservableCollection<DuplicateListGroup> _exactGroups = [];
+        private readonly ObservableCollection<DuplicateListGroup> _possibleGroups = [];
         private CancellationTokenSource? _cts;
         private DeletionMode _lastDeletionMode = DeletionMode.RecycleBin;
         private bool _isScanning;
@@ -48,6 +54,9 @@ namespace Remove_Top.Features.DuplicateRemoval
         // Previsualizador de audio: motor NAudio + timer que actualiza el
         // playhead y el reloj de la onda mientras se reproduce.
         private readonly AudioPreviewPlayer _previewPlayer = new();
+
+        /// <summary>Icono mostrado en el botón Play/Pausa (para no re-crearlo sin cambios).</summary>
+        private Icon? _transportIcon;
         private readonly DispatcherTimer _previewTimer;
 
         // Control de la tarjeta premium: se muestra solo si el escaneo se
@@ -67,8 +76,6 @@ namespace Remove_Top.Features.DuplicateRemoval
         public DuplicateRemovalPage()
         {
             InitializeComponent();
-            ExactListView.ItemsSource = _exactItems;
-            PossibleListView.ItemsSource = _possibleItems;
             DamagedListView.ItemsSource = _damagedItems;
             DeletionResultsListView.ItemsSource = _deletionResults;
             BrowseButton.Content = UiHelpers.Content(Icon.FolderOpen, "Examinar...", foreground: BrowseButton.Foreground);
@@ -96,6 +103,7 @@ namespace Remove_Top.Features.DuplicateRemoval
             _previewTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(100) };
             _previewTimer.Tick += PreviewTimer_Tick;
             _previewPlayer.PlaybackEnded += PreviewPlayer_PlaybackEnded;
+            _previewPlayer.StateChanged += PreviewPlayer_StateChanged;
             PreviewWaveform.SeekRequested += PreviewWaveform_SeekRequested;
             PreviewWaveform.SetAccentColor(Windows.UI.Color.FromArgb(255, 230, 126, 34));
             PreviewPlayButton.Content = UiHelpers.Icon(Icon.Play, IconVariant.Regular, IconSize.Size16, foreground: PreviewPlayButton.Foreground);
@@ -244,6 +252,8 @@ namespace Remove_Top.Features.DuplicateRemoval
             UnsubscribeItems();
             _exactItems.Clear();
             _possibleItems.Clear();
+            _exactGroups.Clear();
+            _possibleGroups.Clear();
             _damagedItems.Clear();
             _deletionResults.Clear();
             _scanPerformed = false;
@@ -270,18 +280,13 @@ namespace Remove_Top.Features.DuplicateRemoval
         }
 
         /// <summary>
-        /// Re-asigna el ItemsSource de las tres ListView de resultados. Si el
-        /// contenido de una pestaña del TabView aún no se materializó (pestaña
-        /// no seleccionada durante el escaneo), la lista puede quedar vacía
-        /// pese a que el contador de la pestaña muestre ítems; esto la fuerza
-        /// a re-leer la colección.
+        /// Re-asigna el ItemsSource de la ListView de Dañados (lista plana
+        /// que puede no estar materializada si su pestaña no se seleccionó
+        /// durante el escaneo). Exactos/Posibles usan ItemsControl con
+        /// x:Bind a ObservableCollection que se auto-actualizan.
         /// </summary>
         private void RefreshListBindings()
         {
-            ExactListView.ItemsSource = null;
-            ExactListView.ItemsSource = _exactItems;
-            PossibleListView.ItemsSource = null;
-            PossibleListView.ItemsSource = _possibleItems;
             DamagedListView.ItemsSource = null;
             DamagedListView.ItemsSource = _damagedItems;
         }
@@ -297,26 +302,13 @@ namespace Remove_Top.Features.DuplicateRemoval
         }
 
         /// <summary>
-        /// Al cambiar de pestaña se fuerza que la ListView de la pestaña recién
-        /// seleccionada re-lea su colección. El contenido de las pestañas no
-        /// seleccionadas puede no estar materializado/conectado al árbol visual
-        /// del TabView, así que el ItemsSource asignado al escanear no basta:
-        /// sin este refresco el contador de la pestaña muestra ítems pero la
-        /// lista puede quedar vacía (bug de "Posibles").
+        /// Al cambiar de pestaña solo se refresca la de Dañados (lista plana
+        /// que puede no estar materializada). Exactos/Posibles usan
+        /// ItemsControl con x:Bind que se auto-actualiza.
         /// </summary>
         private void ResultsTabView_SelectionChanged(object sender, SelectionChangedEventArgs e)
         {
-            if (PossibleTab.IsSelected)
-            {
-                PossibleListView.ItemsSource = null;
-                PossibleListView.ItemsSource = _possibleItems;
-            }
-            else if (ExactTab.IsSelected)
-            {
-                ExactListView.ItemsSource = null;
-                ExactListView.ItemsSource = _exactItems;
-            }
-            else if (DamagedTab.IsSelected)
+            if (DamagedTab.IsSelected)
             {
                 DamagedListView.ItemsSource = null;
                 DamagedListView.ItemsSource = _damagedItems;
@@ -351,6 +343,10 @@ namespace Remove_Top.Features.DuplicateRemoval
 
             item.PropertyChanged -= Item_PropertyChanged;
             _ = _exactItems.Remove(item) || _possibleItems.Remove(item) || _damagedItems.Remove(item);
+            // Saca la copia también de la vista agrupada; si el grupo queda
+            // vacío, el encabezado desaparece con él.
+            RemoveFromGroupView(_exactGroups, item);
+            RemoveFromGroupView(_possibleGroups, item);
 
             UpdateTabHeaders();
             UpdateSelectionSummary();
@@ -406,15 +402,33 @@ namespace Remove_Top.Features.DuplicateRemoval
             {
                 var result = await scanner.ScanAsync(_folderPath, progress, _cts.Token);
 
-                foreach (var item in result.ExactGroups.SelectMany(g => g.Duplicates))
+                // Un grupo = encabezado (coincidencia · N copias · tamaño) con
+                // sus copias anidadas; cada fila lleva el check de conservar,
+                // preview y "x". GroupId compartido vincula check ↔ grupo.
+                int groupId = 0;
+                foreach (var group in result.ExactGroups)
                 {
-                    item.PropertyChanged += Item_PropertyChanged;
-                    _exactItems.Add(item);
+                    var listGroup = BuildListGroup(group);
+                    _exactGroups.Add(listGroup);
+                    foreach (var item in FlattenGroup(group, groupId))
+                    {
+                        item.PropertyChanged += Item_PropertyChanged;
+                        _exactItems.Add(item);
+                        listGroup.Items.Add(item);
+                    }
+                    groupId++;
                 }
-                foreach (var item in result.PossibleGroups.SelectMany(g => g.Duplicates))
+                foreach (var group in result.PossibleGroups)
                 {
-                    item.PropertyChanged += Item_PropertyChanged;
-                    _possibleItems.Add(item);
+                    var listGroup = BuildListGroup(group);
+                    _possibleGroups.Add(listGroup);
+                    foreach (var item in FlattenGroup(group, groupId))
+                    {
+                        item.PropertyChanged += Item_PropertyChanged;
+                        _possibleItems.Add(item);
+                        listGroup.Items.Add(item);
+                    }
+                    groupId++;
                 }
                 foreach (var item in result.DamagedFiles)
                 {
@@ -457,11 +471,7 @@ namespace Remove_Top.Features.DuplicateRemoval
                     string damagedNote = _damagedItems.Count > 0
                         ? $" · {_damagedItems.Count} archivo(s) dañado(s) (< {DuplicateItem.FormatSize(AppLimits.DuplicatesMinValidFileSizeBytes)})"
                         : "";
-                    int unmarkedPossible = _possibleItems.Count(i => !i.IsMarkedForDeletion);
-                    string possibleNote = unmarkedPossible > 0
-                        ? $" · {unmarkedPossible} posible(s) desmarcado(s): revísalos antes de borrar"
-                        : "";
-                    ScanStatusText.Text = $"Escaneo completado{truncated}. Revisa las pestañas y confirma con los checks.{damagedNote}{possibleNote}";
+                    ScanStatusText.Text = $"Escaneo completado{truncated}. En cada grupo el check marcado es la copia que se conserva.{damagedNote}";
                     ResultsSection.Visibility = Visibility.Visible;
 
                     // Muestra directamente la pestaña que tenga resultados
@@ -508,17 +518,17 @@ namespace Remove_Top.Features.DuplicateRemoval
 
         private void UpdateTabHeaders()
         {
-            ExactTabHeader.Text = $"Duplicados exactos ({_exactItems.Count})";
-            PossibleTabHeader.Text = $"Posibles ({_possibleItems.Count})";
+            // Los contadores muestran copias no elegidas (candidatas a borrar)
+            // para conservar el significado histórico del número.
+            int exactCount = _exactItems.Count(i => !i.IsKeeper);
+            int possibleCount = _possibleItems.Count(i => !i.IsKeeper);
+            ExactTabHeader.Text = $"Duplicados exactos ({exactCount})";
+            PossibleTabHeader.Text = $"Posibles ({possibleCount})";
             DamagedTabHeader.Text = $"Archivos dañados ({_damagedItems.Count})";
 
-            int unmarkedPossible = _possibleItems.Count(i => !i.IsMarkedForDeletion);
-            string possibleNote = unmarkedPossible > 0
-                ? $" · {unmarkedPossible} desmarcados"
-                : "";
             long wasted = _exactItems.Concat(_possibleItems).Concat(_damagedItems)
                 .Where(i => i.IsMarkedForDeletion).Sum(i => i.Size);
-            SummaryText.Text = $"{_exactItems.Count} exacto(s) · {_possibleItems.Count} posible(s){possibleNote} · " +
+            SummaryText.Text = $"{exactCount} exacto(s) · {possibleCount} posible(s) · " +
                 DuplicateItem.FormatSize(wasted) + " liberables";
 
             ScannedFilesText.Text = _totalFound > _scannedFiles
@@ -529,6 +539,84 @@ namespace Remove_Top.Features.DuplicateRemoval
         // ================================================================
         // SELECCIÓN
         // ================================================================
+
+        /// <summary>
+        /// Aplana un grupo para la UI: primero la copia elegida (si existe
+        /// como ítem visible) y después sus duplicados; todos comparten el
+        /// mismo GroupId para poder cambiar la elección con el check de fila.
+        /// </summary>
+        private static IEnumerable<DuplicateItem> FlattenGroup(DuplicateGroup group, int groupId)
+        {
+            if (group.KeeperItem != null)
+            {
+                group.KeeperItem.GroupId = groupId;
+                group.KeeperItem.IsMarkedForDeletion = false;
+                yield return group.KeeperItem;
+            }
+            foreach (var duplicate in group.Duplicates)
+            {
+                duplicate.GroupId = groupId;
+                // El check de la fila marca "conservar": en estas pestañas lo
+                // no elegido se elimina, así que todo hermano no-elegido viene
+                // marcado para borrar (el resumen y el borrado lo leen de ahí).
+                duplicate.IsMarkedForDeletion = !duplicate.IsKeeper;
+                yield return duplicate;
+            }
+        }
+
+        /// <summary>
+        /// Encabezado de la vista agrupada: tipo de coincidencia (compartido
+        /// por todos los miembros), nº de copias y tamaño total del grupo.
+        /// </summary>
+        private static DuplicateListGroup BuildListGroup(DuplicateGroup group)
+        {
+            var first = group.KeeperItem ?? (group.Duplicates.Count > 0 ? group.Duplicates[0] : null);
+            string title = first?.MatchDisplay ?? "Exacto";
+            Icon icon = first?.MatchIcon ?? Icon.Copy;
+            int count = (group.KeeperItem != null ? 1 : 0) + group.Duplicates.Count;
+            long total = (group.KeeperItem?.Size ?? 0) + group.Duplicates.Sum(d => d.Size);
+            string detail = $"{count} copias · {DuplicateItem.FormatSize(total)}";
+            return new DuplicateListGroup(title, detail, icon);
+        }
+
+        /// <summary>
+        /// Quita una copia de la vista agrupada; si era la última del grupo,
+        /// elimina el encabezado (el grupo deja de existir en pantalla).
+        /// </summary>
+        private static void RemoveFromGroupView(ObservableCollection<DuplicateListGroup> groups, DuplicateItem item)
+        {
+            var group = groups.FirstOrDefault(g => g.Items.Contains(item));
+            if (group == null) return;
+            group.Items.Remove(item);
+            if (group.Items.Count == 0) groups.Remove(group);
+        }
+
+        /// <summary>
+        /// Check "conservar" de cada fila (Exactos/Posibles): comportamiento de
+        /// radio por grupo — solo una copia puede estar marcada; al marcar otra,
+        /// la anterior se desmarca y sus hermanos quedan marcados para borrar.
+        /// El check marcado no se puede desmarcar (hay que elegir otra copia).
+        /// </summary>
+        private void KeepCheck_Click(object sender, RoutedEventArgs e)
+        {
+            if (_isProcessing) return;
+            if (sender is not CheckBox { Tag: DuplicateItem clicked }) return;
+
+            // El binding TwoWay del check ya puso IsKeeper = true al marcarlo;
+            // si el usuario intentó desmarcar el actual, se revierte.
+            clicked.IsKeeper = true;
+
+            var siblings = (_exactItems.Contains(clicked) ? _exactItems : _possibleItems)
+                .Where(i => i.GroupId == clicked.GroupId)
+                .ToList();
+
+            foreach (var item in siblings)
+            {
+                bool keeper = ReferenceEquals(item, clicked);
+                item.IsKeeper = keeper;
+                item.IsMarkedForDeletion = !keeper;
+            }
+        }
 
         private int SelectedCount => _exactItems.Concat(_possibleItems).Concat(_damagedItems)
             .Count(i => i.IsMarkedForDeletion);
@@ -554,9 +642,11 @@ namespace Remove_Top.Features.DuplicateRemoval
         }
         private void SelectAllButton_Click(object sender, RoutedEventArgs e)
         {
-            // "Borrar todos": marca todos los archivos de las tres pestañas.
+            // "Borrar todos": marca todos los archivos de las tres pestañas,
+            // menos las filas conservadas (IsKeeper: nunca se borran).
             foreach (var item in _exactItems.Concat(_possibleItems).Concat(_damagedItems))
             {
+                if (item.IsKeeper) continue;
                 item.IsMarkedForDeletion = true;
             }
             UpdateSelectionSummary();
@@ -576,8 +666,9 @@ namespace Remove_Top.Features.DuplicateRemoval
         {
             if (_isProcessing) return;
 
+            // Guarda defensiva: la copia conservada jamás entra en la selección.
             var marked = _exactItems.Concat(_possibleItems).Concat(_damagedItems)
-                .Where(i => i.IsMarkedForDeletion).ToList();
+                .Where(i => i.IsMarkedForDeletion && !i.IsKeeper).ToList();
             if (marked.Count == 0) return;
 
             if (!await ConfirmDeletionAsync(marked, mode)) return;
@@ -770,7 +861,23 @@ namespace Remove_Top.Features.DuplicateRemoval
             else if (DocumentPreviewSupport.IsDocumentFile(path))
                 await BeginDocumentPreviewAsync(path);
             else
+            {
+                // Clic en la fila de audio que YA está sonando = pausar
+                // (toggle): el icono de la fila vuelve a Play vía
+                // RefreshPlayingUi. Otra fila (o bar pausado/parado)
+                // carga y reproduce (el mismo archivo en pausa reanuda
+                // en BeginPreviewAsync).
+                if (_previewPlayer.IsLoaded &&
+                    _previewPlayer.State == AudioPreviewState.Playing &&
+                    string.Equals(_previewPlayer.CurrentFilePath, path, StringComparison.OrdinalIgnoreCase))
+                {
+                    _previewPlayer.Pause();
+                    UpdateTransportControls();
+                    RefreshPlayingUi();
+                    return;
+                }
                 await BeginPreviewAsync(path);
+            }
         }
 
         // ================================================================
@@ -969,11 +1076,50 @@ namespace Remove_Top.Features.DuplicateRemoval
             bool playing = _previewPlayer.State == AudioPreviewState.Playing;
             PreviewPlayButton.IsEnabled = loaded;
             PreviewStopButton.IsEnabled = loaded;
-            PreviewPlayButton.Content = UiHelpers.Icon(
-                playing ? Icon.Pause : Icon.Play,
-                IconVariant.Regular,
-                IconSize.Size16,
-                foreground: PreviewPlayButton.Foreground);
+
+            // Solo re-crea el icono si cambió: el evento StateChanged y otros
+            // caminos llaman a este método con frecuencia.
+            var desired = playing ? Icon.Pause : Icon.Play;
+            if (_transportIcon != desired)
+            {
+                _transportIcon = desired;
+                PreviewPlayButton.Content = UiHelpers.Icon(
+                    desired,
+                    IconVariant.Regular,
+                    IconSize.Size16,
+                    foreground: PreviewPlayButton.Foreground);
+            }
+        }
+
+        /// <summary>
+        /// Cambio de estado del motor (play/pausa/stop/fin natural): refresca
+        /// el icono del botón para que siempre refleje la realidad, aunque el
+        /// cambio no haya partido del propio botón. El evento puede llegar
+        /// desde un hilo de audio, así que se marea a la UI.
+        /// </summary>
+        private void PreviewPlayer_StateChanged()
+        {
+            DispatcherQueue.TryEnqueue(() =>
+            {
+                UpdateTransportControls();
+                RefreshPlayingUi();
+            });
+        }
+
+        /// <summary>
+        /// Sincroniza el flag IsPlaying de las filas de audio con el estado
+        /// del previsualizador (mismo patrón que RefreshPlayingUi de
+        /// Organizar): una sola pasada que solo levanta INPC en las filas
+        /// cuyo estado difiere (el setter hace no-op si no cambia), sin
+        /// reemplazar ningún ItemsSource (sin salto de lista).
+        /// </summary>
+        private void RefreshPlayingUi()
+        {
+            bool playing = _previewPlayer.State == AudioPreviewState.Playing;
+            string current = _previewPlayer.CurrentFilePath;
+            foreach (var item in _exactItems.Concat(_possibleItems))
+                item.IsPlaying = playing &&
+                    string.Equals(item.FilePath, current, StringComparison.OrdinalIgnoreCase);
         }
 
         private void PreviewPlayPause_Click(object sender, RoutedEventArgs e)

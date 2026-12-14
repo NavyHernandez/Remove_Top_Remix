@@ -71,6 +71,10 @@ namespace Remove_Top.Features.DuplicateRemoval.Detection
                             // Nombre contenido: se marca por defecto; DurationVerifier
                             // desmarca si la duración es muy distinta.
                             DuplicateMatchKind.SubsetMatch => true,
+                            // Huella acústica: mismo registro sonoro confirmado por
+                            // similitud de huella; DurationVerifier desmarca si ni
+                            // el tamaño ni la duración (±10 %) lo confirman.
+                            DuplicateMatchKind.AcousticMatch => true,
                             DuplicateMatchKind.ProbableByName => sameSize,
                             _ => false
                         }
@@ -78,9 +82,26 @@ namespace Remove_Top.Features.DuplicateRemoval.Detection
                 })
                 .ToList();
 
+            // La copia conservada se muestra también en la UI (fila IsKeeper):
+            // así el usuario ve qué archivo queda y puede cambiarlo con el
+            // botón "Conservar este" sin tener que adivinarlo.
+            bool keeperSameSize = sizeCounts.TryGetValue(keeper.Size, out int keeperCount) && keeperCount > 1;
+            var keeperItem = new DuplicateItem
+            {
+                FilePath = keeper.FilePath,
+                Size = keeper.Size,
+                RepeatCount = arr.Length,
+                MatchKind = kind,
+                SameSize = keeperSameSize,
+                NameNearMatch = nearName,
+                IsKeeper = true,
+                IsMarkedForDeletion = false
+            };
+
             return new DuplicateGroup
             {
                 KeeperPath = keeper.FilePath,
+                KeeperItem = keeperItem,
                 Duplicates = duplicates
             };
         }

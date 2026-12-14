@@ -1,4 +1,5 @@
 using FluentIcons.Common;
+using Microsoft.UI.Xaml;
 using Remove_Top.Features.AudioPreview;
 using Remove_Top.Features.DocumentPreview;
 using Remove_Top.Features.ImagePreview;
@@ -10,16 +11,27 @@ using System.Runtime.CompilerServices;
 namespace Remove_Top.Features.DuplicateRemoval
 {
     /// <summary>
-    /// Representa un archivo repetido candidato a eliminación.
-    /// Se muestra en la UI con un CheckBox de confirmación, un badge "×N"
-    /// con el total de copias del grupo y una etiqueta de tipo de coincidencia.
+    /// Representa un miembro de un grupo de archivos repetidos: la copia
+    /// elegida para conservarse (<see cref="IsKeeper"/>, check marcado de la
+    /// fila) o el resto de copias que se eliminarán. Se muestra en la UI con
+    /// el check de conservar, un badge "×N" con el total de copias del grupo
+    /// y una etiqueta de tipo de coincidencia.
     /// </summary>
     public class DuplicateItem : INotifyPropertyChanged
     {
         private bool _isMarkedForDeletion;
+        private bool _isKeeper;
+        private bool _isPlaying;
 
         /// <summary>Ruta completa del archivo.</summary>
         public string FilePath { get; set; } = "";
+
+        /// <summary>
+        /// Id del grupo al que pertenece (asignado al aplanar los resultados en
+        /// la página): permite localizar las copias hermanas para aplicar
+        /// "Conservar este" a todo el grupo de una vez.
+        /// </summary>
+        public int GroupId { get; set; }
 
         /// <summary>Tamaño del archivo en bytes.</summary>
         public long Size { get; set; }
@@ -59,6 +71,15 @@ namespace Remove_Top.Features.DuplicateRemoval
         public bool DurationMatches { get; set; }
 
         /// <summary>
+        /// Similitud de huella acústica (0..1) entre este archivo y la copia
+        /// conservada del grupo; solo en los ítems de tipo AcousticMatch.
+        /// Se muestra como porcentaje en el detalle ("huella de audio · 97%
+        /// similar"). Las huellas solo viven durante el escaneo: este valor es
+        /// el único dato de la huella que persiste en el ítem.
+        /// </summary>
+        public double? AcousticSimilarity { get; set; }
+
+        /// <summary>
         /// Indica si el archivo es de audio soportado por el previsualizador
         /// (botón "Previsualizar" en las pestañas Exactos/Posibles). Los
         /// archivos dañados quedan excluidos: su pestaña no ofrece preview.
@@ -79,15 +100,48 @@ namespace Remove_Top.Features.DuplicateRemoval
         public bool IsPreviewable => IsAudio || IsImage || IsDocument;
 
         /// <summary>
-        /// Icono del botón de previsualizar: play para audio, imagen para
-        /// imágenes, documento para documentos y "sin vista previa" (EyeOff)
-        /// para los tipos no visualizables (video, etc.), que muestran el
-        /// botón deshabilitado en lugar de dejar el hueco vacío.
+        /// True mientras esta fila es el archivo de audio que está sonando en
+        /// el previsualizador (icono del botón: Pausa en vez de Play). Se
+        /// sincroniza con el motor vía <c>RefreshPlayingUi()</c> de la página,
+        /// del mismo modo que <c>SongItem.IsPlaying</c> en Organizar; el
+        /// ItemsSource nunca se reemplaza, solo cambia este flag (INPC).
         /// </summary>
-        public Icon PreviewIcon => IsAudio ? Icon.Play : IsImage ? Icon.Image : IsDocument ? Icon.Document : Icon.EyeOff;
+        public bool IsPlaying
+        {
+            get => _isPlaying;
+            set
+            {
+                if (_isPlaying == value) return;
+                _isPlaying = value;
+                OnPropertyChanged();
+                // El icono y la ayuda del botón de la fila se re-evalúan en
+                // vivo: mientras suena muestran Pausa/"Pausar"; al parar,
+                // vuelven al icono de tipo (Play/Imagen/Documento).
+                OnPropertyChanged(nameof(PreviewIcon));
+                OnPropertyChanged(nameof(PreviewToolTip));
+            }
+        }
 
-        /// <summary>Texto de ayuda del botón de previsualizar.</summary>
-        public string PreviewToolTip => IsPreviewable ? "Previsualizar" : "Sin previsualización";
+        /// <summary>
+        /// Icono del botón de previsualizar de la fila: para audio en
+        /// reproducción muestra Pausa (el clic de la fila pausa); si no,
+        /// play para audio, imagen para imágenes, documento para documentos
+        /// y "sin vista previa" (EyeOff) para los tipos no visualizables
+        /// (video, etc.), que muestran el botón deshabilitado en lugar de
+        /// dejar el hueco vacío.
+        /// </summary>
+        public Icon PreviewIcon => IsPlaying && IsAudio
+            ? Icon.Pause
+            : IsAudio ? Icon.Play
+            : IsImage ? Icon.Image
+            : IsDocument ? Icon.Document
+            : Icon.EyeOff;
+
+        /// <summary>Texto de ayuda del botón de previsualizar (cambia a "Pausar" mientras suena).</summary>
+        public string PreviewToolTip => IsPlaying && IsAudio
+            ? "Pausar"
+            : IsPreviewable ? "Previsualizar"
+            : "Sin previsualización";
 
         /// <summary>Nombre del archivo (sin ruta).</summary>
         public string FileName => Path.GetFileName(FilePath);
@@ -110,6 +164,7 @@ namespace Remove_Top.Features.DuplicateRemoval
             DuplicateMatchKind.Exact => "Exacto",
             DuplicateMatchKind.SameName => "Exacto",
             DuplicateMatchKind.SubsetMatch => "Exacto",
+            DuplicateMatchKind.AcousticMatch => "Huella",
             DuplicateMatchKind.ProbableByName or DuplicateMatchKind.ProbableByKeyword => "Posible",
             _ => "Dañado"
         };
@@ -117,13 +172,15 @@ namespace Remove_Top.Features.DuplicateRemoval
         /// <summary>
         /// Detalle adicional del tipo de coincidencia: nombre (y duración cuando
         /// está disponible) para los "misma canción por nombre", contenido para
-        /// los "nombre contenido", tamaño para los "posibles por nombre" y
-        /// palabra clave + duración para los "posibles por palabra".
+        /// los "nombre contenido", similitud de huella para los "huella de
+        /// audio", tamaño para los "posibles por nombre" y palabra clave +
+        /// duración para los "posibles por palabra".
         /// </summary>
         public string MatchDetailDisplay => MatchKind switch
         {
             DuplicateMatchKind.SameName => BuildSameNameDetail(),
             DuplicateMatchKind.SubsetMatch => BuildSubsetDetail(),
+            DuplicateMatchKind.AcousticMatch => BuildAcousticDetail(),
             DuplicateMatchKind.ProbableByName => BuildNameDetail(),
             DuplicateMatchKind.ProbableByKeyword => BuildKeywordDetail(),
             _ => ""
@@ -148,6 +205,19 @@ namespace Remove_Top.Features.DuplicateRemoval
             return "nombre contenido";
         }
 
+        /// <summary>
+        /// Detalle de la coincidencia por huella acústica: porcentaje de
+        /// similitud de la huella contra la copia conservada y, si se conoce,
+        /// la duración del archivo.
+        /// </summary>
+        private string BuildAcousticDetail()
+        {
+            string similarity = AcousticSimilarity is double s ? $" · {s:P0} similar" : "";
+            return DurationSeconds is double d
+                ? $"huella de audio{similarity} ({FormatDuration(d)})"
+                : $"huella de audio{similarity}";
+        }
+
         private string BuildNameDetail()
         {
             if (SameSize) return "mismo tamaño";
@@ -165,6 +235,9 @@ namespace Remove_Top.Features.DuplicateRemoval
         public Icon MatchIcon => MatchKind switch
         {
             DuplicateMatchKind.Exact or DuplicateMatchKind.SameName or DuplicateMatchKind.SubsetMatch => Icon.CheckmarkCircle,
+            // Huella acústica: nota musical, distingue el nuevo tipo de la
+            // misma pestaña de Exactos sin depender solo del texto.
+            DuplicateMatchKind.AcousticMatch => Icon.MusicNote2,
             DuplicateMatchKind.ProbableByName or DuplicateMatchKind.ProbableByKeyword => Icon.Warning,
             _ => Icon.ErrorCircle
         };
@@ -182,6 +255,29 @@ namespace Remove_Top.Features.DuplicateRemoval
                 }
             }
         }
+
+        /// <summary>
+        /// Indica que esta copia es la elegida del grupo (check marcado en la
+        /// fila): se queda al eliminar y el resto de hermanos se marcan para
+        /// borrar. Comportamiento de radio: solo una copia por grupo puede
+        /// tenerlo activo; cambia en vivo cuando el usuario marca otra fila.
+        /// </summary>
+        public bool IsKeeper
+        {
+            get => _isKeeper;
+            set
+            {
+                if (_isKeeper != value)
+                {
+                    _isKeeper = value;
+                    OnPropertyChanged();
+                    OnPropertyChanged(nameof(DismissVisibility));
+                }
+            }
+        }
+
+        /// <summary>Botón "x" (quitar de la lista): oculto en la fila de la copia elegida.</summary>
+        public Visibility DismissVisibility => IsKeeper ? Visibility.Collapsed : Visibility.Visible;
 
         /// <summary>Formatea un tamaño en bytes a una cadena legible.</summary>
         public static string FormatSize(long bytes)

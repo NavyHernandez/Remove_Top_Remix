@@ -83,6 +83,14 @@ namespace Remove_Top.Features.AudioPreview
         /// <summary>Se dispara cuando la reproducción llega al final de forma natural.</summary>
         public event Action? PlaybackEnded;
 
+        /// <summary>
+        /// Se dispara cuando cambia el estado de reproducción (Play/Pause/
+        /// Stop/Close/fin natural). Llega desde el hilo que origina el cambio
+        /// (clic de UI o hilo de audio): la página debe repasarlo con su
+        /// DispatcherQueue antes de tocar controles.
+        /// </summary>
+        public event Action? StateChanged;
+
         /// <summary>Volumen de salida en el rango 0.0 (silencio) a 1.0 (completo).</summary>
         private float _volume = 1.0f;
 
@@ -167,14 +175,21 @@ namespace Remove_Top.Features.AudioPreview
             if (State == AudioPreviewState.Loaded && Position >= Duration) Seek(TimeSpan.Zero);
             _output.Play();
             State = AudioPreviewState.Playing;
+            StateChanged?.Invoke();
         }
 
         /// <summary>Pausa conservando la posición.</summary>
         public void Pause()
         {
             if (_output == null) return;
-            _output.Pause();
+            // El estado se asigna ANTES de pausar: WaveOutEvent.Pause() dispara
+            // PlaybackStopped de forma síncrona y, si el estado siguiera en
+            // "Playing", Output_PlaybackStopped lo interpretaría como fin
+            // natural de la pista (cambiaría el estado a Loaded, dispararía
+            // PlaybackEnded y la página recolocaría el audio al inicio).
             State = AudioPreviewState.Paused;
+            _output.Pause();
+            StateChanged?.Invoke();
         }
 
         /// <summary>Alterna entre reproducir y pausar.</summary>
@@ -250,6 +265,8 @@ namespace Remove_Top.Features.AudioPreview
                 try { _reader.Position = 0; } catch { }
                 State = AudioPreviewState.Loaded;
             }
+
+            StateChanged?.Invoke();
         }
 
         /// <summary>Libera lector y resampler (sin tocar la salida).</summary>
@@ -264,6 +281,8 @@ namespace Remove_Top.Features.AudioPreview
         /// <summary>
         /// Al llegar al final de forma natural, WaveOutEvent dispara
         /// PlaybackStopped: se vuelve al estado "listo" y se avisa a la UI.
+        /// (En una pausa no entra aquí: Pause() ya pone State = Paused antes
+        /// de llamar a _output.Pause(), y esta guarda lo descarta.)
         /// </summary>
         private void Output_PlaybackStopped(object? sender, StoppedEventArgs e)
         {
@@ -271,6 +290,7 @@ namespace Remove_Top.Features.AudioPreview
             {
                 State = AudioPreviewState.Loaded;
                 PlaybackEnded?.Invoke();
+                StateChanged?.Invoke();
             }
         }
 

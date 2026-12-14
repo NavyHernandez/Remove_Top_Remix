@@ -12,6 +12,7 @@ using System.Collections.ObjectModel;
 using System.ComponentModel;
 using System.IO;
 using System.Linq;
+using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
 using Windows.UI;
@@ -27,30 +28,28 @@ namespace Remove_Top.Features.QuickRename
     public sealed partial class QuickRenamePage : Page
     {
         private readonly ObservableCollection<QuickRenameItem> _items = [];
-        private readonly ObservableCollection<NamePart> _reorderChips = [];
-        private readonly Stack<NamePart[]> _undoStack = new();
+        private readonly List<(QuickRenameItem Item, string Name)[]> _undoStack = [];
+        private const int MaxUndoSteps = 100;
+        private (QuickRenameItem Item, string Name)[]? _pendingManualState;
+        private TextBox? _activeTextBox;
+        private bool _manualPushed;
+        private bool _suppressUndo;
         private CancellationTokenSource? _cts;
         private bool _isProcessing;
-        private NameSeparator _separator = NameSeparator.Hyphen;
-        private string _guideName = "";
-        private NamePart? _joinSource;
-        private NamePart[] _lastStableChips = [];
 
         public QuickRenamePage()
         {
             InitializeComponent();
             FilesListView.ItemsSource = _items;
             ResetButton.Content = UiHelpers.Content(Icon.ArrowUndo, "Restaurar", semibold: false, foreground: ResetButton.Foreground);
+            UndoButton.Content = UiHelpers.Icon(Icon.ArrowUndo, foreground: UndoButton.Foreground);
             StartButton.Content = UiHelpers.Content(Icon.Checkmark, "Aplicar cambios", foreground: StartButton.Foreground);
-            ReorderButton.Content = UiHelpers.Content(Icon.ArrowSwap, "Reordenar", semibold: false, foreground: ReorderButton.Foreground);
             CaseButton.Content = UiHelpers.Icon(Icon.TextChangeCase, foreground: CaseButton.Foreground);
             RefreshButton.Content = UiHelpers.Icon(Icon.ArrowClockwise, foreground: RefreshButton.Foreground);
             AddPatternButton.Content = UiHelpers.Content(Icon.Add, "Patrón", semibold: false, foreground: AddPatternButton.Foreground);
             CleanButton.Content = UiHelpers.Content(Icon.Broom, "Limpiar", semibold: false, foreground: CleanButton.Foreground);
             PatternTextBox.MaxLength = AppLimits.QuickRenameMaxPatternLength;
             PatternCountText.Text = $"0/{AppLimits.QuickRenameMaxPatternLength}";
-            ApplyReorderButton.Content = UiHelpers.Content(Icon.Checkmark, "Aplicar a todos", foreground: ApplyReorderButton.Foreground, textSize: 13);
-            UndoReorderButton.Content = UiHelpers.Icon(Icon.ArrowUndo, foreground: UndoReorderButton.Foreground);
             FreeBadgeText.Text = AppLimits.FreeBadgeText;
             LimitInfoText.Text = AppLimits.QuickRenameLimitMessage;
 
@@ -60,14 +59,6 @@ namespace Remove_Top.Features.QuickRename
             Source.FileFilter = QuickRenamer.IsSupportedFile;
             Source.PickerExtensions = [".mp3", ".wav"];
             Source.MaxFiles = AppLimits.QuickRenameMaxFilesToScan;
-
-            // Selector de separador para reordenar partes del nombre.
-            SeparatorCombo.Items.Add(new ComboBoxItem { Content = "Espacio ( )" });
-            SeparatorCombo.Items.Add(new ComboBoxItem { Content = "Guion (-)" });
-            SeparatorCombo.SelectedIndex = 1; // guion por defecto (patrón DJ " - ")
-
-            ReorderList.ItemsSource = _reorderChips;
-            _reorderChips.CollectionChanged += ReorderChips_CollectionChanged;
 
             // Título y subtítulo del encabezado, centralizados en AppLimits.
             PageTitleText.Text = AppLimits.QuickRenamePageTitle;
@@ -130,7 +121,6 @@ namespace Remove_Top.Features.QuickRename
             ShowResultErrors([]);
             ShowResultSuccess([], 0);
             HidePatternPopup();
-            CancelReorder();
 
             if (Source.HasFiles)
                 PopulateItems();
@@ -147,6 +137,7 @@ namespace Remove_Top.Features.QuickRename
                 item.PropertyChanged -= Item_PropertyChanged;
 
             _items.Clear();
+            _undoStack.Clear();
 
             foreach (var file in Source.Files)
             {
@@ -162,10 +153,6 @@ namespace Remove_Top.Features.QuickRename
                 _items.Add(item);
             }
 
-            // Primera canción como guía por defecto (solo si no hay ninguna marcada).
-            if (_items.Count > 0 && !_items.Any(i => i.IsGuide))
-                _items[0].IsGuide = true;
-
             FileCountText.Text = Source.Truncated
                 ? $"{Source.ScannedFiles} archivo(s) .mp3/.wav (mostrando los primeros {Source.ScannedFiles} de {Source.TotalFound})"
                 : $"{_items.Count} archivo(s) .mp3/.wav encontrado(s)";
@@ -179,6 +166,7 @@ namespace Remove_Top.Features.QuickRename
             foreach (var item in _items)
                 item.PropertyChanged -= Item_PropertyChanged;
             _items.Clear();
+            _undoStack.Clear();
             FileCountText.Visibility = Visibility.Collapsed;
             ListSection.Visibility = Visibility.Collapsed;
         }
@@ -191,8 +179,139 @@ namespace Remove_Top.Features.QuickRename
 
         private void ResetButton_Click(object sender, RoutedEventArgs e)
         {
-            foreach (var item in _items)
-                item.CurrentName = item.OriginalName;
+            var undoState = CaptureUndoState();
+            bool changed = false;
+            _suppressUndo = true;
+            try
+            {
+                foreach (var item in _items)
+                {
+                    if (!string.Equals(item.CurrentName, item.OriginalName, StringComparison.Ordinal))
+                        changed = true;
+                    item.CurrentName = item.OriginalName;
+                }
+            }
+            finally
+            {
+                _suppressUndo = false;
+            }
+
+            if (changed) PushUndoState(undoState);
+            UpdateUI();
+        }
+
+        /// <summary>
+        /// Guarda el estado actual de los nombres (por referencia de ítem) para
+        /// poder deshacer el próximo cambio, ya sea de una herramienta o una
+        /// edición manual de un nombre.
+        /// </summary>
+        private (QuickRenameItem Item, string Name)[] CaptureUndoState()
+            => _items.Select(i => (i, i.CurrentName)).ToArray();
+
+        /// <summary>
+        /// Apila un estado capturado. Solo se llama cuando el cambio realmente
+        /// modificó algún nombre (evita pasos de "deshacer" vacíos).
+        /// </summary>
+        private void PushUndoState((QuickRenameItem Item, string Name)[] state)
+        {
+            if (state.Length == 0) return;
+            _undoStack.Add(state);
+            if (_undoStack.Count > MaxUndoSteps)
+                _undoStack.RemoveAt(0);
+            UpdateUI();
+        }
+
+        /// <summary>
+        /// Deshace el último cambio, ya sea de una herramienta de la
+        /// funcionalidad (mayúsculas/minúsculas, quitar prefijo, enumerar,
+        /// agregar patrón o restaurar) o una edición manual de un nombre,
+        /// restaurando los nombres tal como estaban.
+        /// </summary>
+        private void UndoButton_Click(object sender, RoutedEventArgs e)
+        {
+            if (_isProcessing || _undoStack.Count == 0) return;
+
+            var state = _undoStack[^1];
+            _undoStack.RemoveAt(_undoStack.Count - 1);
+            _suppressUndo = true;
+            try
+            {
+                foreach (var (item, name) in state)
+                {
+                    if (_items.Contains(item))
+                        item.CurrentName = name;
+                }
+            }
+            finally
+            {
+                _suppressUndo = false;
+            }
+            UpdateUI();
+        }
+
+        /// <summary>
+        /// Al enfocar una caja de nombre se captura el estado previo a la
+        /// edición manual. El snapshot se apila recién con el primer cambio
+        /// real (ver <see cref="NameTextBox_TextChanged"/>), así "Deshacer"
+        /// también revierte lo que el usuario escribe a mano.
+        /// </summary>
+        private void NameTextBox_GotFocus(object sender, RoutedEventArgs e)
+        {
+            if (_suppressUndo || _isProcessing) return;
+            _activeTextBox = sender as TextBox;
+            _pendingManualState = CaptureUndoState();
+            _manualPushed = false;
+        }
+
+        /// <summary>
+        /// Primer cambio de texto de una edición manual: apila el estado
+        /// previo (capturado al enfocar) una sola vez por sesión de edición.
+        /// Los cambios programáticos (herramientas, deshacer, restaurar) se
+        /// ignoran con <see cref="_suppressUndo"/>.
+        /// </summary>
+        private void NameTextBox_TextChanged(object sender, TextChangedEventArgs e)
+        {
+            if (_suppressUndo || _isProcessing) return;
+            if (!ReferenceEquals(sender, _activeTextBox)) return;
+            if (_pendingManualState == null || _manualPushed) return;
+
+            PushUndoState(_pendingManualState);
+            _manualPushed = true;
+            _pendingManualState = null;
+        }
+
+        /// <summary>Cierra la sesión de edición manual al salir de la caja.</summary>
+        private void NameTextBox_LostFocus(object sender, RoutedEventArgs e)
+        {
+            if (!ReferenceEquals(sender, _activeTextBox)) return;
+            _activeTextBox = null;
+            _pendingManualState = null;
+            _manualPushed = false;
+        }
+
+        /// <summary>
+        /// Quita una canción de la lista editable (botón "x" de la fila) sin
+        /// tocar el disco. Si era la última, se oculta la sección de la lista.
+        /// </summary>
+        private void DismissItem_Click(object sender, RoutedEventArgs e)
+        {
+            if (_isProcessing) return;
+            if (sender is not FrameworkElement { DataContext: QuickRenameItem item }) return;
+
+            item.PropertyChanged -= Item_PropertyChanged;
+            _items.Remove(item);
+
+            if (_items.Count == 0)
+            {
+                ListSection.Visibility = Visibility.Collapsed;
+                FileCountText.Visibility = Visibility.Collapsed;
+            }
+            else
+            {
+                FileCountText.Text = $"{_items.Count} archivo(s) .mp3/.wav en la lista";
+                FileCountText.Visibility = Visibility.Visible;
+            }
+
             UpdateUI();
         }
 
@@ -254,14 +373,14 @@ namespace Remove_Top.Features.QuickRename
         }
 
         /// <summary>
-        /// Vista previa en vivo con la canción guía: muestra cómo quedaría su
-        /// nombre con el patrón y la posición elegidos.
+        /// Vista previa en vivo con la primera canción de la lista: muestra cómo
+        /// quedaría su nombre con el patrón y la posición elegidos.
         /// </summary>
         private void UpdatePatternPreview()
         {
             if (_items.Count == 0) return;
 
-            var guide = _items.FirstOrDefault(i => i.IsGuide) ?? _items[0];
+            var guide = _items[0];
             var pattern = PatternTextBox.Text.Trim();
             PatternPreviewText.Text = string.IsNullOrEmpty(pattern)
                 ? $"Ej: {guide.CurrentName}"
@@ -292,22 +411,38 @@ namespace Remove_Top.Features.QuickRename
             }
 
             var position = SelectedPatternPosition();
-            foreach (var item in _items)
+            var undoState = CaptureUndoState();
+            bool changed = false;
+            _suppressUndo = true;
+            try
             {
-                var updated = PatternInserter.InsertFileName(item.CurrentName, pattern, position);
-                if (!string.Equals(updated, item.CurrentName, StringComparison.Ordinal))
-                    item.CurrentName = updated;
+                foreach (var item in _items)
+                {
+                    var updated = PatternInserter.InsertFileName(item.CurrentName, pattern, position);
+                    if (!string.Equals(updated, item.CurrentName, StringComparison.Ordinal))
+                    {
+                        item.CurrentName = updated;
+                        changed = true;
+                    }
+                }
+            }
+            finally
+            {
+                _suppressUndo = false;
             }
 
+            if (changed) PushUndoState(undoState);
             HidePatternPopup();
             UpdateUI();
         }
 
         /// <summary>
         /// Cambia el caso de la base (sin extensión) de TODOS los nombres
-        /// cargados según la opción del menú (upper/lower/title). Es solo
-        /// pre-llenado en vivo: cada TextBox se actualiza al instante vía
-        /// CurrentName y "Restaurar originales" lo revierte; el renombrado
+        /// cargados según la opción del menú (upper/lower/title), o aplica las
+        /// utilidades de numeración: quitar el prefijo numérico inicial
+        /// (1-100, p. ej. «15-» o «05-») o enumerar las canciones (01, 02…).
+        /// Es solo pre-llenado en vivo: cada TextBox se actualiza al instante
+        /// vía CurrentName y "Restaurar originales" lo revierte; el renombrado
         /// real sigue por "Aplicar cambios".
         /// </summary>
         private void CaseItem_Click(object sender, RoutedEventArgs e)
@@ -315,18 +450,98 @@ namespace Remove_Top.Features.QuickRename
             if (_items.Count == 0 || _isProcessing) return;
             if (sender is not MenuFlyoutItem { Tag: string mode }) return;
 
-            foreach (var item in _items)
+            var undoState = CaptureUndoState();
+            bool changed = false;
+            _suppressUndo = true;
+            try
             {
-                var converted = mode switch
+                // Enumerar depende de la POSICIÓN de cada canción en la lista, no
+                // de una transformación individual del nombre.
+                if (mode == "enumerate")
                 {
-                    "lower" => LowercaseBase(item.CurrentName),
-                    "title" => TitleCaseBase(item.CurrentName),
-                    _ => UppercaseBase(item.CurrentName),
-                };
-                if (!string.Equals(converted, item.CurrentName, StringComparison.Ordinal))
-                    item.CurrentName = converted;
+                    for (int i = 0; i < _items.Count; i++)
+                    {
+                        var enumerated = EnumerateBase(_items[i].CurrentName, i + 1);
+                        if (!string.Equals(enumerated, _items[i].CurrentName, StringComparison.Ordinal))
+                        {
+                            _items[i].CurrentName = enumerated;
+                            changed = true;
+                        }
+                    }
+                }
+                else
+                {
+                    foreach (var item in _items)
+                    {
+                        var converted = mode switch
+                        {
+                            "lower" => LowercaseBase(item.CurrentName),
+                            "title" => TitleCaseBase(item.CurrentName),
+                            "stripnum" => StripNumericPrefix(item.CurrentName),
+                            _ => UppercaseBase(item.CurrentName),
+                        };
+                        if (!string.Equals(converted, item.CurrentName, StringComparison.Ordinal))
+                        {
+                            item.CurrentName = converted;
+                            changed = true;
+                        }
+                    }
+                }
             }
+            finally
+            {
+                _suppressUndo = false;
+            }
+
+            if (changed) PushUndoState(undoState);
             UpdateUI();
+        }
+
+        /// <summary>
+        /// Prefijo numérico inicial: 1 a 100 (con o sin cero a la izquierda)
+        /// seguido de guion o guion bajo, con espacios opcionales alrededor.
+        /// P. ej. «15-113 Maria…» → quita «15-»; «05-107 Betty…» → quita «05-».
+        /// Los números fuera de 1-100 no se tocan (p. ej. «113 Maria…»).
+        /// </summary>
+        private static readonly Regex NumericPrefixRegex =
+            new(@"^\s*(\d{1,3})\s*[-_]\s*", RegexOptions.Compiled);
+
+        /// <summary>
+        /// Quita el prefijo numérico inicial de la base del nombre (extensión
+        /// intacta). Solo actúa si el número está entre 1 y 100.
+        /// </summary>
+        private static string StripNumericPrefix(string fileName)
+        {
+            var ext = Path.GetExtension(fileName);
+            var baseName = Path.GetFileNameWithoutExtension(fileName);
+            return RemoveNumericPrefix(baseName) + ext;
+        }
+
+        /// <summary>
+        /// Núcleo del borrado del prefijo numérico sobre la base ya sin
+        /// extensión. Devuelve la base intacta si no hay prefijo 1-100.
+        /// </summary>
+        private static string RemoveNumericPrefix(string baseName)
+        {
+            var match = NumericPrefixRegex.Match(baseName);
+            if (!match.Success) return baseName;
+            if (!int.TryParse(match.Groups[1].Value, out int number) || number < 1 || number > 100)
+                return baseName;
+            return baseName.Substring(match.Length).TrimStart();
+        }
+
+        /// <summary>
+        /// Enumeración: antepone «01 - », «02 - »… según la posición (1-based)
+        /// de la canción. Antes quita cualquier prefijo numérico previo para
+        /// que re-enumerar no apile números (idempotente). Extensión intacta.
+        /// </summary>
+        private static string EnumerateBase(string fileName, int number)
+        {
+            var ext = Path.GetExtension(fileName);
+            var baseName = Path.GetFileNameWithoutExtension(fileName);
+            var stripped = RemoveNumericPrefix(baseName);
+            var prefix = number.ToString("D2") + " - ";
+            return prefix + stripped + ext;
         }
 
         /// <summary>
@@ -390,337 +605,8 @@ namespace Remove_Top.Features.QuickRename
                 dirty > 0 ? $"Aplicar cambios ({dirty})" : "Aplicar cambios",
                 foreground: StartButton.Foreground);
 
-            ReorderButton.IsEnabled = _items.Count > 0 && !_isProcessing;
             CaseButton.IsEnabled = _items.Count > 0 && !_isProcessing;
-        }
-
-        // ================================================================
-        // REORDENAR PARTES DEL NOMBRE
-        // ================================================================
-
-        /// <summary>
-        /// Abre la sección de reorden. Usa como plantilla la canción marcada como
-        /// guía (si ninguna, la primera) y divide su nombre ORIGINAL cargado
-        /// (LoadedName) en partes según el separador elegido.
-        /// </summary>
-        private void ReorderButton_Click(object sender, RoutedEventArgs e)
-        {
-            if (_items.Count == 0 || _isProcessing) return;
-
-            var guide = _items.FirstOrDefault(i => i.IsGuide) ?? _items[0];
-            if (!guide.IsGuide) guide.IsGuide = true;
-
-            _guideName = guide.LoadedName;
-            RebuildReorderChips();
-
-            ReorderSection.Visibility = Visibility.Visible;
-        }
-
-        /// <summary>
-        /// Al cambiar el separador se reconstruyen los chips en su orden
-        /// original (cualquier reorden previo se descarta).
-        /// </summary>
-        private void SeparatorCombo_SelectionChanged(object sender, SelectionChangedEventArgs e)
-        {
-            if (SeparatorCombo.SelectedIndex < 0 || ReorderSection.Visibility != Visibility.Visible) return;
-
-            _separator = SeparatorCombo.SelectedIndex == 0 ? NameSeparator.Space : NameSeparator.Hyphen;
-            RebuildReorderChips();
-        }
-
-        /// <summary>
-        /// Al marcar/desmarcar el CheckBox de guía se mantiene la selección única
-        /// (marcar una canción desmarca las demás) y, si la sección de reorden
-        /// está abierta, se reconstruyen los chips con la nueva guía.
-        /// </summary>
-        private void GuideCheckBox_Click(object sender, RoutedEventArgs e)
-        {
-            if (sender is not CheckBox { DataContext: QuickRenameItem item }) return;
-
-            if (item.IsGuide)
-            {
-                // Desmarca las demás para mantener una única canción guía.
-                foreach (var other in _items)
-                {
-                    if (other != item && other.IsGuide)
-                        other.IsGuide = false;
-                }
-
-                // Si la sección de reorden está abierta, aplica la nueva guía.
-                if (ReorderSection.Visibility == Visibility.Visible && _guideName != item.LoadedName)
-                {
-                    _guideName = item.LoadedName;
-                    RebuildReorderChips();
-                }
-            }
-            else
-            {
-                // Se desmarcó la guía: sin guía explícita, ReorderButton usa la primera.
-                ReorderSampleText.Text = "Ninguna canción seleccionada como guía. Se usará la primera al abrir.";
-            }
-        }
-
-        /// <summary>Reconstruye los chips de reorden desde el nombre de la canción guía.</summary>
-        private void RebuildReorderChips()
-        {
-            ClearJoinSource();
-            _undoStack.Clear();
-            _reorderChips.CollectionChanged -= ReorderChips_CollectionChanged;
-            _reorderChips.Clear();
-
-            var chips = NamePartReorderer.CreateChips(_guideName, _separator);
-            foreach (var chip in chips) _reorderChips.Add(chip);
-
-            ReorderSampleText.Text = chips.Length > 0
-                ? $"Canción guía: {_guideName}"
-                : $"El nombre '{_guideName}' no tiene partes separables con este separador.";
-
-            _lastStableChips = _reorderChips.ToArray();
-
-            _reorderChips.CollectionChanged += ReorderChips_CollectionChanged;
-            UpdateReorderPreview();
-            UpdateUndoState();
-        }
-
-        /// <summary>Actualiza el preview del resultado con el orden actual de chips.</summary>
-        private void UpdateReorderPreview()
-        {
-            if (_reorderChips.Count == 0)
-            {
-                ReorderPreviewListHeader.Visibility = Visibility.Collapsed;
-                ReorderPreviewList.Visibility = Visibility.Collapsed;
-                ReorderPreviewList.ItemsSource = null;
-                return;
-            }
-
-            // Vista previa de los primeros archivos (solo el resultado).
-            var (sizes, newOrder) = ComputeReorder();
-
-            var items = _items.Take(10)
-                .Select(item => new ReorderPreviewItem
-                {
-                    Result = NamePartReorderer.ReorderName(item.CurrentName, _separator, sizes, newOrder)
-                })
-                .ToList();
-
-            ReorderPreviewList.ItemsSource = items;
-            ReorderPreviewListHeader.Visibility = items.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
-            ReorderPreviewList.Visibility = items.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
-        }
-
-        /// <summary>
-        /// Calcula los tamaños de bloque (en orden original) y la permutación
-        /// (orden actual de chips) que definen el reorden. Es la lógica común
-        /// usada tanto por la vista previa como por "Aplicar a todos".
-        /// </summary>
-        private (int[] sizes, int[] newOrder) ComputeReorder()
-        {
-            var sizes = NamePartReorderer.BuildSizes(_reorderChips);
-            var newOrder = _reorderChips.Select(c => c.BlockIndex).ToArray();
-            return (sizes, newOrder);
-        }
-
-        /// <summary>
-        /// Doble clic en un chip: si no hay fuente de unión seleccionada, este
-        /// chip se marca como fuente (se ilumina). Si ya hay una fuente distinta,
-        /// se fusionan ambos bloques en uno. Con separador guion la unión no está
-        /// disponible (cada parte ya es un bloque).
-        /// </summary>
-        private void ReorderChip_DoubleTapped(object sender, DoubleTappedRoutedEventArgs e)
-        {
-            if (_separator != NameSeparator.Space) return;
-            if (sender is not FrameworkElement { DataContext: NamePart chip }) return;
-
-            // Sin fuente seleccionada: se marca este chip como fuente de unión.
-            if (_joinSource == null)
-            {
-                _joinSource = chip;
-                chip.IsJoinSource = true;
-                ReorderSampleText.Text = "Selecciona otra etiqueta para unirla con este bloque.";
-                return;
-            }
-
-            // Mismo chip: se cancela la selección de fuente.
-            if (_joinSource == chip)
-            {
-                ClearJoinSource();
-                ReorderSampleText.Text = $"Canción guía: {_guideName}";
-                return;
-            }
-
-            // Fusión de dos bloques.
-            var merged = NamePartReorderer.Merge(_joinSource, chip);
-            if (merged == null)
-            {
-                ReorderSampleText.Text = "Solo se pueden unir bloques consecutivos del nombre.";
-                ClearJoinSource();
-                return;
-            }
-
-            // Guarda el estado previo para poder deshacer la unión.
-            PushUndoState();
-
-            // Reemplaza los dos chips por el bloque fusionado.
-            var sourceIndex = _reorderChips.IndexOf(_joinSource);
-            var targetIndex = _reorderChips.IndexOf(chip);
-            var low = Math.Min(sourceIndex, targetIndex);
-            var high = Math.Max(sourceIndex, targetIndex);
-
-            _reorderChips.CollectionChanged -= ReorderChips_CollectionChanged;
-            _reorderChips[low] = merged;
-            _reorderChips.RemoveAt(high);
-            _reorderChips.CollectionChanged += ReorderChips_CollectionChanged;
-
-            _lastStableChips = _reorderChips.ToArray();
-            ClearJoinSource();
-            ReorderSampleText.Text = $"Canción guía: {_guideName}";
-            UpdateReorderPreview();
-        }
-
-        /// <summary>
-        /// Clic derecho en un chip: si es un bloque unido (WordCount &gt; 1),
-        /// se separa de vuelta en sus palabras individuales.
-        /// </summary>
-        private void ReorderChip_RightTapped(object sender, RightTappedRoutedEventArgs e)
-        {
-            if (_separator != NameSeparator.Space) return;
-            if (sender is not FrameworkElement { DataContext: NamePart chip }) return;
-            if (!chip.IsMerged) return;
-
-            var index = _reorderChips.IndexOf(chip);
-            if (index < 0) return;
-
-            var parts = NamePartReorderer.Split(chip);
-
-            // Guarda el estado previo para poder deshacer la separación.
-            PushUndoState();
-
-            _reorderChips.CollectionChanged -= ReorderChips_CollectionChanged;
-            _reorderChips.RemoveAt(index);
-            for (int i = 0; i < parts.Length; i++)
-                _reorderChips.Insert(index + i, parts[i]);
-            _reorderChips.CollectionChanged += ReorderChips_CollectionChanged;
-
-            _lastStableChips = _reorderChips.ToArray();
-            ClearJoinSource();
-            ReorderSampleText.Text = $"Canción guía: {_guideName}";
-            UpdateReorderPreview();
-        }
-
-        /// <summary>Limpia la fuente de unión seleccionada (si la hubiera).</summary>
-        private void ClearJoinSource()
-        {
-            if (_joinSource != null)
-            {
-                _joinSource.IsJoinSource = false;
-                _joinSource = null;
-            }
-        }
-
-        /// <summary>
-        /// Al cambiar la colección de chips se refresca el preview en vivo.
-        /// Si el cambio es un Move (reorden por arrastre del ListView), se guarda
-        /// el estado anterior (<see cref="_lastStableChips"/>) en el historial de
-        /// deshacer. Los cambios programáticos (merge/split/undo/rebuild) se
-        /// hacen con el handler desconectado, así que aquí solo llegan los
-        /// reordenes reales del usuario.
-        /// </summary>
-        private void ReorderChips_CollectionChanged(object? sender, System.Collections.Specialized.NotifyCollectionChangedEventArgs e)
-        {
-            if (e.Action == System.Collections.Specialized.NotifyCollectionChangedAction.Move)
-            {
-                _undoStack.Push(_lastStableChips);
-                UpdateUndoState();
-                _lastStableChips = _reorderChips.ToArray();
-            }
-
-            UpdateReorderPreview();
-        }
-
-        /// <summary>Guarda un snapshot del estado estable actual para deshacer.</summary>
-        private void PushUndoState()
-        {
-            // Se guarda el último estado confirmado (los chips antes del cambio).
-            _undoStack.Push(_lastStableChips);
-            UndoReorderButton.IsEnabled = true;
-        }
-
-        /// <summary>
-        /// Deshace el último cambio en la sección de reorden (unión, separación
-        /// o reordenamiento de chips), restaurando el estado anterior.
-        /// </summary>
-        private void UndoLastChange()
-        {
-            if (_undoStack.Count == 0) return;
-
-            var state = _undoStack.Pop();
-
-            ClearJoinSource();
-            _reorderChips.CollectionChanged -= ReorderChips_CollectionChanged;
-            _reorderChips.Clear();
-            foreach (var chip in state) _reorderChips.Add(chip);
-            _reorderChips.CollectionChanged += ReorderChips_CollectionChanged;
-
-            _lastStableChips = _reorderChips.ToArray();
-            ReorderSampleText.Text = $"Canción guía: {_guideName}";
-            UpdateReorderPreview();
-            UpdateUndoState();
-        }
-
-        /// <summary>Refresca el estado habilitado del botón deshacer.</summary>
-        private void UpdateUndoState()
-        {
-            UndoReorderButton.IsEnabled = _undoStack.Count > 0;
-        }
-
-        /// <summary>Deshace el último cambio al pulsar el botón deshacer.</summary>
-        private void UndoReorderButton_Click(object sender, RoutedEventArgs e)
-        {
-            UndoLastChange();
-        }
-
-        /// <summary>
-        /// Aplica el nuevo orden a TODOS los archivos de la lista: pre-llena el
-        /// CurrentName de cada ítem con su nombre reordenado (solo a los índices
-        /// que existan). Luego el usuario pulsa "Aplicar cambios" para renombrar
-        /// en disco con el flujo existente.
-        /// </summary>
-        private void ApplyReorderButton_Click(object sender, RoutedEventArgs e)
-        {
-            if (_reorderChips.Count <= 1) return;
-
-            // La plantilla define los tamaños de bloque en orden original y la
-            // permutación (orden de BlockIndex) en el orden actual de chips.
-            var (sizes, newOrder) = ComputeReorder();
-
-            foreach (var item in _items)
-            {
-                var reordered = NamePartReorderer.ReorderName(item.CurrentName, _separator, sizes, newOrder);
-                if (!string.Equals(reordered, item.CurrentName, StringComparison.Ordinal))
-                    item.CurrentName = reordered;
-            }
-
-            CancelReorder();
-            UpdateUI();
-        }
-
-        /// <summary>Cierra la sección de reorden sin aplicar.</summary>
-        private void CancelReorderButton_Click(object sender, RoutedEventArgs e)
-        {
-            CancelReorder();
-        }
-
-        /// <summary>Oculta la sección de reorden y limpia los chips.</summary>
-        private void CancelReorder()
-        {
-            ClearJoinSource();
-            _undoStack.Clear();
-            _reorderChips.CollectionChanged -= ReorderChips_CollectionChanged;
-            _reorderChips.Clear();
-            _reorderChips.CollectionChanged += ReorderChips_CollectionChanged;
-
-            ReorderSection.Visibility = Visibility.Collapsed;
-            UpdateUndoState();
+            UndoButton.IsEnabled = _items.Count > 0 && _undoStack.Count > 0 && !_isProcessing;
         }
 
         private async void StartButton_Click(object sender, RoutedEventArgs e)
@@ -740,7 +626,7 @@ namespace Remove_Top.Features.QuickRename
             RefreshButton.IsEnabled = false;
             AddPatternButton.IsEnabled = false;
             CaseButton.IsEnabled = false;
-            ReorderButton.IsEnabled = false;
+            UndoButton.IsEnabled = false;
 
             _cts = new CancellationTokenSource();
             var renamer = new QuickRenamer();
@@ -803,6 +689,7 @@ namespace Remove_Top.Features.QuickRename
                 // desaparecía en el mismo frame al re-habilitar el origen).
                 Source.SetEnabled(true);
                 _isProcessing = false;
+                _undoStack.Clear();
                 _cts?.Dispose();
                 _cts = null;
                 UpdateUI();
@@ -856,7 +743,6 @@ namespace Remove_Top.Features.QuickRename
             ClearItems();
             ShowResultErrors([]);
             ShowResultSuccess([], 0);
-            CancelReorder();
 
             ResultSection.Visibility = Visibility.Collapsed;
             CompleteBadge.Visibility = Visibility.Collapsed;
@@ -879,13 +765,13 @@ namespace Remove_Top.Features.QuickRename
                 i.OriginalPath,
                 i.CurrentName,
                 i.OriginalName,
-                i.LoadedName,
-                i.IsGuide
+                i.LoadedName
             }).ToArray();
 
             foreach (var item in _items)
                 item.PropertyChanged -= Item_PropertyChanged;
             _items.Clear();
+            _undoStack.Clear();
 
             int missing = 0;
             foreach (var s in snapshot)
@@ -898,8 +784,7 @@ namespace Remove_Top.Features.QuickRename
                     OriginalPath = s.OriginalPath,
                     LoadedName = s.LoadedName,
                     OriginalName = diskName,
-                    CurrentName = diskName,
-                    IsGuide = s.IsGuide
+                    CurrentName = diskName
                 };
 
                 // Conserva la edición pendiente solo si el disco no cambió por fuera.
@@ -910,9 +795,6 @@ namespace Remove_Top.Features.QuickRename
                 item.PropertyChanged += Item_PropertyChanged;
                 _items.Add(item);
             }
-
-            if (_items.Count > 0 && !_items.Any(i => i.IsGuide))
-                _items[0].IsGuide = true;
 
             FileCountText.Text = missing > 0
                 ? $"{_items.Count} archivo(s) .mp3/.wav ({missing} ya no existen en disco)"

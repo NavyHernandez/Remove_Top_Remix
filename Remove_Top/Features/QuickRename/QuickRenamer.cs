@@ -18,16 +18,14 @@ namespace Remove_Top.Features.QuickRename
     public class QuickRenameItem : INotifyPropertyChanged
     {
         private string _currentName;
-        private bool _isGuide;
 
         public string OriginalPath { get; set; } = "";
         public string OriginalName { get; set; } = "";
 
         /// <summary>
         /// Nombre tal como se cargó al inicio (sin renombrados aplicados).
-        /// Se usa como plantilla de la canción guía en "Reordenar partes" y
-        /// nunca se sobrescribe, para que la guía no arrastre posiciones
-        /// previas al reabrir la funcionalidad.
+        /// Nunca se sobrescribe; sirve para conservar la edición pendiente al
+        /// "Recargar" los archivos.
         /// </summary>
         public string LoadedName { get; set; } = "";
 
@@ -42,23 +40,6 @@ namespace Remove_Top.Features.QuickRename
                     OnPropertyChanged();
                     OnPropertyChanged(nameof(IsDirty));
                     OnPropertyChanged(nameof(Icon));
-                }
-            }
-        }
-
-        /// <summary>
-        /// True si esta canción es la "guía" del reordenador de partes (la que
-        /// define la plantilla de bloques). Solo una canción puede ser guía.
-        /// </summary>
-        public bool IsGuide
-        {
-            get => _isGuide;
-            set
-            {
-                if (_isGuide != value)
-                {
-                    _isGuide = value;
-                    OnPropertyChanged();
                 }
             }
         }

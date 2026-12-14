@@ -1,23 +1,36 @@
-=== One Dj App v0.4.2 ===
+=== One Dj App v0.4.3 ===
 
-NUEVA FUNCIONALIDAD: ORGANIZAR
-✓ Nueva página para escuchar y organizar tu música
-✓ Reproductor integrado con avance automático
-✓ Arrastra cada canción a una de 7 carpetas destino
-✓ Icono de play/pausa en la fila que está sonando
-✓ Renombrar con clic derecho y deshacer movimientos
-✓ Ahora también lee las subcarpetas
+RENOMBRADO MASIVO
+✓ Ahora puedes guardar hasta 50 patrones (antes 35)
+✓ Nuevo check "Convertir guiones (_ -) en espacios" (activado por defecto)
+  · "Hola_mi_amor" ahora queda "Hola mi amor" en vez de "Holamiamor"
+✓ Aviso "Patrón duplicado" si intentas agregar uno que ya existe
 
-EDICIÓN RÁPIDA MÁS CLARA
-✓ Al aplicar cambios se confirma "✓ Cambios aplicados"
-✓ La vista baja sola hasta los resultados
-✓ Fix: el resultado ya no desaparecía al instante
+EDICIÓN RÁPIDA
+✓ Quita canciones de la lista con la "x" de cada fila (sin tocar el disco)
+✓ Reordena arrastrando el icono de cada canción (cursor de mano)
+✓ Quitar prefijo numérico inicial de 1 a 100 (ej. "15-113 …" → "113 …")
+✓ Enumerar canciones automáticamente: "01 - ", "02 - "… según el orden
+✓ Deshacer general: revierte el último cambio de cualquier herramienta
+  y también lo que escribas a mano en una caja de nombre
+✓ Se eliminó el antiguo "Reordenar partes" (nadie lo usaba)
 
-MENOS PASOS EN ETIQUETAS Y DUPLICADOS
-✓ Al terminar solo quedan los resultados y "Limpiar"
-✓ En Etiquetas, "Limpiar" ahora lleva su icono
+EXTRACCIÓN DE STEMS MÁS LIGERA
+✓ Modelo único (una sola sesión) y una canción a la vez
+✓ Por defecto solo Voz; libera la memoria al salir de la página
 
-DISEÑO MÁS LIMPIO
-✓ El aviso de arrastre desaparece al cargar una carpeta
-✓ Mensajes de estado con icono y sin nombres de archivo
-✓ Renombrar masivo: los patrones ignoran mayúsculas
+NORMALIZACIÓN
+✓ Análisis en paralelo con progreso n/N y filas "En cola"
+✓ Masterización por intensidad: Ligera, Hard Limiter y Comercial EDM
+✓ Muestra pico y LUFS reales de cada resultado
+
+DESCARGA DE YOUTUBE
+✓ Mejor manejo anti-bot y reintentos automáticos
+✓ Cookies sin BOM (la sesión ya no se rechaza)
+✓ Mensajes de error más claros, sin códigos
+
+DUPLICADOS, ORGANIZAR, CONVERTIR Y ETIQUETAS
+✓ Previsualización de audio, imagen y documentos antes de borrar
+✓ Organizar: selección múltiple y mover varias canciones de una vez
+✓ Convertir formatos a WAV/MP3 con reducción de ruido y mejora de voz
+✓ Etiquetas: eliminar o reemplazar metadatos y portadas en lote

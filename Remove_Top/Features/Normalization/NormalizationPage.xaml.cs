@@ -7,6 +7,7 @@ using Remove_Top.Helpers;
 using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
+using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using System.Threading;
@@ -36,6 +37,8 @@ namespace Remove_Top.Features.Normalization
         private bool _isProcessing;
         private bool _isAnalyzing;
         private bool _isUpdatingSlider;
+        /// <summary>Carpeta de salida (OneDj_Normalized) de la última tanda, para "Abrir ubicación".</summary>
+        private string? _lastOutputFolder;
         /// <summary>Canciones sueltas cargadas por arrastre (vacío = modo carpeta).</summary>
         private string[] _looseFiles = [];
         /// <summary>Retardo para ocultar el overlay al salir (evita parpadeos).</summary>
@@ -55,6 +58,7 @@ namespace Remove_Top.Features.Normalization
             BrowseButton.Content = UiHelpers.Content(Icon.FolderOpen, "Examinar...", foreground: BrowseButton.Foreground);
             CancelButton.Content = UiHelpers.Content(Icon.Broom, "Limpiar", semibold: false, foreground: CancelButton.Foreground);
             ClearButton.Content = UiHelpers.Content(Icon.Broom, "Limpiar", semibold: false, foreground: ClearButton.Foreground);
+            OpenFolderButton.Content = UiHelpers.Content(Icon.FolderOpen, "Abrir ubicación", semibold: false, foreground: OpenFolderButton.Foreground);
             PreviewPlayButton.Content = UiHelpers.Icon(Icon.Play, IconVariant.Regular, IconSize.Size16, foreground: PreviewPlayButton.Foreground);
             PreviewStopButton.Content = UiHelpers.Icon(Icon.Stop, IconVariant.Regular, IconSize.Size16, foreground: PreviewStopButton.Foreground);
 
@@ -309,6 +313,9 @@ namespace Remove_Top.Features.Normalization
         /// Analiza archivos y agrega sus filas a la tabla. Con
         /// <paramref name="append"/> en true (suelta que acumula) se conservan
         /// las filas ya cargadas y solo se analiza lo recién llegado.
+        /// La tabla se siembra al instante con placeholders (reloj + "...") y
+        /// cada resultado del análisis en paralelo reemplaza su fila por índice;
+        /// la barra es determinada con contador n/N.
         /// </summary>
         private async Task AnalyzeFilesAsync(string[] files, bool append = false)
         {
@@ -319,17 +326,48 @@ namespace Remove_Top.Features.Normalization
             }
             _isAnalyzing = true;
             AnalysisSection.Visibility = Visibility.Visible;
-            AnalysisProgressBar.IsIndeterminate = true;
-            AnalysisStatusText.Text = "Analizando archivos...";
+            // Barra determinada n/N (antes indeterminada sin contador: la
+            // carga de carpetas grandes parecía congelada). Máx. al menos 1
+            // para no dejar Maximum=0 con la lista vacía.
+            AnalysisProgressBar.IsIndeterminate = false;
+            AnalysisProgressBar.Maximum = Math.Max(1, files.Length);
+            AnalysisProgressBar.Value = 0;
+            // Mensaje de espera: arriba el título, abajo la explicación (se
+            // sustituye por el resumen al terminar). Con carpeta vacía no se
+            // muestra la explicación.
+            AnalysisStatusText.Text = "Preparando tu carpeta...";
+            AnalysisSummaryText.Text = files.Length > 0
+                ? "Estamos midiendo el nivel de audio de cada canción para calcular la normalización. Suele tardar unos segundos."
+                : "";
             BrowseButton.IsEnabled = false;
             CancelButton.Content = UiHelpers.Content(Icon.Dismiss, "Cancelar", semibold: false, foreground: CancelButton.Foreground);
             CancelButton.Visibility = Visibility.Visible;
 
-            // El callback solo da feedback en vivo del archivo en curso; las
-            // filas se cargan de forma síncrona al terminar (abajo), para que la
-            // tabla y los conteos nunca queden desfasados.
-            var progress = new Progress<AnalysisResult>(r =>
-                AnalysisStatusText.Text = $"Analizando... {r.FileName}");
+            // Placeholders en ambas listas (mismas referencias, mismo orden):
+            // el callback de progreso los va reemplazando por índice global.
+            // El desplazamiento compensa las filas previas en modo append.
+            int seedOffset = _analysisAll.Count;
+            foreach (var path in files)
+            {
+                var queued = AnalysisResult.Queued(path);
+                _analysisAll.Add(queued);
+                _analysisResults.Add(queued);
+            }
+
+            // El callback pinta cada fila en cuanto su análisis termina (los
+            // reportes llegan por el DispatcherQueue en FIFO, antes del await).
+            var progress = new Progress<AnalysisProgress>(p =>
+            {
+                if (p.Result == null) return;
+                int global = seedOffset + p.Index;
+                if (global >= 0 && global < _analysisAll.Count)
+                {
+                    _analysisAll[global] = p.Result;
+                    _analysisResults[global] = p.Result;
+                }
+                AnalysisStatusText.Text = $"Preparando {p.Completed}/{p.Total} \u00b7 {p.Result.FileName}";
+                AnalysisProgressBar.Value = p.Completed;
+            });
 
             _cts = new CancellationTokenSource();
 
@@ -339,10 +377,22 @@ namespace Remove_Top.Features.Normalization
                 var results = await normalizer.AnalyzeFilesAsync(files, progress, _cts.Token);
 
                 // Fuente confiable: el array que devuelve el análisis (síncrono).
-                _analysisAll.AddRange(results);
-                _analysisResults.Clear();
-                foreach (var r in _analysisAll)
-                    _analysisResults.Add(r);
+                // Reemplaza cada placeholder por índice global; en append las
+                // filas previas quedan intactas.
+                for (int i = 0; i < results.Length; i++)
+                {
+                    int global = seedOffset + i;
+                    if (global < _analysisAll.Count)
+                    {
+                        _analysisAll[global] = results[i];
+                        _analysisResults[global] = results[i];
+                    }
+                    else
+                    {
+                        _analysisAll.Add(results[i]);
+                        _analysisResults.Add(results[i]);
+                    }
+                }
 
                 var valid = _analysisAll.Where(r => r.Success).ToArray();
                 int errors = _analysisAll.Count - valid.Length;
@@ -450,6 +500,7 @@ namespace Remove_Top.Features.Normalization
                 targetDb = -1.0;
 
             _results.Clear();
+            _lastOutputFolder = null;
             _isProcessing = true;
             StartButton.Content = UiHelpers.Content(Icon.Dismiss, "Cancelar", foreground: StartButton.Foreground);
             CancelButton.Visibility = Visibility.Collapsed;
@@ -459,7 +510,7 @@ namespace Remove_Top.Features.Normalization
             ResultsSection.Visibility = Visibility.Visible;
             ProcessingRing.IsActive = true;
             CompletedIcon.Visibility = Visibility.Collapsed;
-            ClearButton.Visibility = Visibility.Collapsed;
+            EndActionsSection.Visibility = Visibility.Collapsed;
             ProgressTitleText.Text = "Procesando...";
             ProgressText.Text = $"Preparando {files.Length} archivo(s)...";
 
@@ -473,6 +524,9 @@ namespace Remove_Top.Features.Normalization
                 if (p.Result != null)
                 {
                     _results.Add(p.Result);
+                    // Carpeta de salida de la última tanda (para "Abrir ubicación").
+                    if (p.Result.Success && !string.IsNullOrEmpty(p.Result.OutputPath))
+                        _lastOutputFolder = Path.GetDirectoryName(p.Result.OutputPath);
                     ResultsListView.ScrollIntoView(p.Result);
                     UpdateSummary();
                 }
@@ -515,9 +569,13 @@ namespace Remove_Top.Features.Normalization
                     completionMsg += $" \u00b7 {correctedCount} nombre(s) corregido(s)";
                 ProgressText.Text = completionMsg;
 
-                // Solo si TODO terminó correctamente se ofrece limpiar y empezar de nuevo
-                if (fail == 0)
-                    ClearButton.Visibility = Visibility.Visible;
+                // Acciones finales (patrón Descargas/Stems): "Abrir ubicación"
+                // si la tanda dejó archivos en una carpeta que existe; "Limpiar"
+                // solo si TODO terminó correctamente.
+                OpenFolderButton.Visibility = Directory.Exists(_lastOutputFolder)
+                    ? Visibility.Visible : Visibility.Collapsed;
+                ClearButton.Visibility = fail == 0 ? Visibility.Visible : Visibility.Collapsed;
+                EndActionsSection.Visibility = Visibility.Visible;
             }
             catch (OperationCanceledException)
             {
@@ -532,6 +590,12 @@ namespace Remove_Top.Features.Normalization
                 };
                 _results.Add(canceled);
                 UpdateSummary();
+
+                // Aunque se cancele, si ya salieron archivos se puede abrir
+                // la carpeta de destino.
+                OpenFolderButton.Visibility = Directory.Exists(_lastOutputFolder)
+                    ? Visibility.Visible : Visibility.Collapsed;
+                EndActionsSection.Visibility = Visibility.Visible;
             }
             finally
             {
@@ -579,7 +643,8 @@ namespace Remove_Top.Features.Normalization
             ProgressBar.Value = 0;
             ProcessingRing.IsActive = false;
             CompletedIcon.Visibility = Visibility.Collapsed;
-            ClearButton.Visibility = Visibility.Collapsed;
+            EndActionsSection.Visibility = Visibility.Collapsed;
+            _lastOutputFolder = null;
             CancelButton.Visibility = Visibility.Collapsed;
 
             StartButton.IsEnabled = false;
@@ -589,6 +654,24 @@ namespace Remove_Top.Features.Normalization
         private void ClearButton_Click(object sender, RoutedEventArgs e)
         {
             ResetPageState();
+        }
+
+        /// <summary>
+        /// Abre en el Explorador la carpeta de salida de la última tanda
+        /// (OneDj_Normalized junto al origen). Mismo patrón que Descargas/Stems.
+        /// </summary>
+        private void OpenFolderButton_Click(object sender, RoutedEventArgs e)
+        {
+            if (!Directory.Exists(_lastOutputFolder))
+                return;
+            try
+            {
+                Process.Start("explorer.exe", _lastOutputFolder);
+            }
+            catch (Exception ex)
+            {
+                App.Log("NormalizationPage.OpenFolderButton_Click", _lastOutputFolder + " :: " + ex.Message);
+            }
         }
 
         private void CancelButton_Click(object sender, RoutedEventArgs e)

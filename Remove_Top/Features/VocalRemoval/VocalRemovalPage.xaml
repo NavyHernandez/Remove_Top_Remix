@@ -65,7 +65,7 @@
                         <TextBlock x:Name="ModelInfoText" FontSize="12"
                                    Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                                    TextWrapping="Wrap"
-                                   Text="Remove-Top necesita descargar un modelo de IA (~316 MB) para separar la voz. La descarga ocurre solo una vez. Después funciona sin internet." />
+                                   Text="Remove-Top necesita descargar 1 modelo de IA (~166 MB) para separar voz, bajo, melodía y batería en una sola pasada. La descarga ocurre solo una vez. Después funciona sin internet." />
                         <ProgressBar x:Name="ModelProgressBar" Value="0"
                                      Visibility="Visible" CornerRadius="2" />
                         <Button x:Name="DownloadButton"
@@ -97,7 +97,7 @@
                     </StackPanel>
                 </Border>
 
-                <!-- Queue (max 5) -->
+                <!-- Queue (1 canción a la vez) -->
                 <Border x:Name="QueueSection"
                         BorderBrush="{ThemeResource ControlElevationBorderBrush}"
                         BorderThickness="1" CornerRadius="8" Padding="16"
@@ -130,6 +130,42 @@
                                 </DataTemplate>
                             </ListView.ItemTemplate>
                         </ListView>
+                        <InfoBar x:Name="LongSongWarning"
+                                 Severity="Warning"
+                                 IsOpen="False"
+                                 IsClosable="True"
+                                 FontSize="12"
+                                 Message=""
+                                 Title="Canción larga" />
+                    </StackPanel>
+                </Border>
+
+                <!-- Stems a exportar (bag FT: 4 especialistas) -->
+                <Border x:Name="StemsSection"
+                        BorderBrush="{ThemeResource ControlElevationBorderBrush}"
+                        BorderThickness="1" CornerRadius="8" Padding="16"
+                        Background="{ThemeResource LayerFillColorDefaultBrush}"
+                        Visibility="Collapsed">
+                    <StackPanel Spacing="12">
+                        <Grid ColumnDefinitions="*,Auto">
+                            <TextBlock Text="Stems a exportar"
+                                       FontSize="16" FontWeight="SemiBold" />
+                            <TextBlock Grid.Column="1"
+                                       FontSize="12"
+                                       Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                       VerticalAlignment="Center"
+                                       Text="máx. 4" />
+                        </Grid>
+                        <StackPanel Orientation="Horizontal" Spacing="20">
+                            <CheckBox x:Name="VocalsCheck" Content="Voz"
+                                      Checked="StemCheck_Changed" Unchecked="StemCheck_Changed" />
+                            <CheckBox x:Name="BassCheck" Content="Bajo"
+                                      Checked="StemCheck_Changed" Unchecked="StemCheck_Changed" />
+                            <CheckBox x:Name="MelodyCheck" Content="Melodía"
+                                      Checked="StemCheck_Changed" Unchecked="StemCheck_Changed" />
+                            <CheckBox x:Name="DrumsCheck" Content="Batería"
+                                      Checked="StemCheck_Changed" Unchecked="StemCheck_Changed" />
+                        </StackPanel>
                     </StackPanel>
                 </Border>
 
@@ -207,6 +243,30 @@
                         </ListView>
                     </StackPanel>
                 </Border>
+
+                <!-- ACCIONES FINALES -->
+                <StackPanel x:Name="EndActionsSection"
+                            Orientation="Horizontal"
+                            HorizontalAlignment="Center"
+                            Spacing="12"
+                            Visibility="Collapsed">
+                    <Button x:Name="OpenFolderButton"
+                            Click="OpenFolderButton_Click"
+                            CornerRadius="4"
+                            MinWidth="220"
+                            Background="Transparent"
+                            Foreground="#9B59B6"
+                            BorderBrush="#9B59B6"
+                            BorderThickness="1" />
+                    <Button x:Name="ClearButton"
+                            Click="ClearButton_Click"
+                            CornerRadius="4"
+                            MinWidth="220"
+                            Background="#9B59B6"
+                            Foreground="White"
+                            BorderBrush="#9B59B6"
+                            BorderThickness="1" />
+                </StackPanel>
 
             </StackPanel>
         </ScrollViewer>

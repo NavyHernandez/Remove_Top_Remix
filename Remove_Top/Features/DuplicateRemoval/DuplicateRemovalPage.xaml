@@ -216,83 +216,89 @@
                                         <TextBlock x:Name="ExactTabHeader" Text="Duplicados exactos" VerticalAlignment="Center" />
                                     </StackPanel>
                                 </TabViewItem.Header>
-                                <ListView x:Name="ExactListView" SelectionMode="None" MaxHeight="260">
-                                    <ListView.ItemTemplate>
-                                        <DataTemplate>
-                                            <Grid ColumnDefinitions="Auto,Auto,*,Auto,Auto,Auto,Auto,Auto"
-                                                  ColumnSpacing="8" Margin="0,2">
-                                                <CheckBox IsChecked="{Binding IsMarkedForDeletion, Mode=TwoWay}"
-                                                          VerticalAlignment="Center" />
-                                                <ic:FluentIcon Grid.Column="1"
-                                                               Icon="{Binding FilePath, Converter={StaticResource FileTypeIcon}}"
-                                                               IconVariant="Regular" IconSize="Size16"
-                                                               VerticalAlignment="Center" />
-                                                <StackPanel Grid.Column="2" VerticalAlignment="Center">
-                                                    <TextBlock Text="{Binding FileName}"
-                                                               FontWeight="SemiBold"
-                                                               TextTrimming="CharacterEllipsis" />
-                                                    <TextBlock Text="{Binding FolderPath}"
-                                                               FontSize="11"
-                                                               Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                                                               TextTrimming="CharacterEllipsis" />
-                                                </StackPanel>
-                                                <TextBlock Grid.Column="3"
-                                                           Text="{Binding SizeDisplay}"
-                                                           FontSize="12"
-                                                           Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                                                           VerticalAlignment="Center" />
-                                                <Border Grid.Column="4"
-                                                        CornerRadius="10"
-                                                        Padding="8,2"
-                                                        Background="{ThemeResource ControlFillColorDefaultBrush}"
-                                                        VerticalAlignment="Center">
-                                                    <TextBlock Text="{Binding RepeatDisplay}"
-                                                               FontSize="12" FontWeight="SemiBold"
-                                                               Foreground="#E74C3C" />
-                                                </Border>
-                                                <Border Grid.Column="5"
-                                                        CornerRadius="10"
-                                                        Padding="8,2"
-                                                        Background="{ThemeResource ControlFillColorDefaultBrush}"
-                                                        VerticalAlignment="Center">
-                                                    <StackPanel>
-                                                        <TextBlock Text="{Binding MatchDisplay}"
-                                                                   FontSize="12" FontWeight="SemiBold"
-                                                                   Foreground="#E74C3C" />
-                                                        <TextBlock Text="{Binding MatchDetailDisplay}"
-                                                                   FontSize="11"
-                                                                   Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                                <ScrollViewer MaxHeight="260" VerticalScrollBarVisibility="Auto">
+                                    <ItemsControl ItemsSource="{x:Bind _exactGroups, Mode=OneWay}">
+                                        <ItemsControl.ItemTemplate>
+                                            <DataTemplate>
+                                                <StackPanel Margin="0,4,0,8">
+                                                    <StackPanel Orientation="Horizontal" Spacing="6" Margin="0,0,0,4" VerticalAlignment="Center">
+                                                        <ic:FluentIcon Icon="{Binding MatchIcon}" IconVariant="Regular" IconSize="Size12"
+                                                                       Foreground="#E74C3C" VerticalAlignment="Center" />
+                                                        <TextBlock Text="{Binding Title}" FontSize="12" FontWeight="SemiBold"
+                                                                   Foreground="#E74C3C" VerticalAlignment="Center" />
+                                                        <TextBlock Text="{Binding Detail}" FontSize="11"
+                                                                   Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                                                   VerticalAlignment="Center" />
                                                     </StackPanel>
-                                                </Border>
-                                                <Button Grid.Column="6"
-                                                        Click="PreviewButton_Click"
-                                                        Tag="{Binding FilePath}"
-                                                        IsEnabled="{Binding IsPreviewable}"
-                                                        Background="Transparent"
-                                                        BorderThickness="0"
-                                                        Padding="4"
-                                                        VerticalAlignment="Center"
-                                                        ToolTipService.ToolTip="{Binding PreviewToolTip}"
-                                                        ToolTipService.Placement="Top">
-                                                    <ic:FluentIcon Icon="{Binding PreviewIcon}" IconVariant="Regular" IconSize="Size16"
-                                                                   Foreground="#E67E22" />
-                                                </Button>
-                                                <Button Grid.Column="7"
-                                                        Click="DismissResultItem_Click"
-                                                        Tag="{Binding FilePath}"
-                                                        Background="Transparent"
-                                                        BorderThickness="0"
-                                                        Padding="4"
-                                                        VerticalAlignment="Center"
-                                                        ToolTipService.ToolTip="Quitar de la lista"
-                                                        ToolTipService.Placement="Top">
-                                                    <ic:FluentIcon Icon="DismissCircle" IconVariant="Regular" IconSize="Size16"
-                                                                   Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
-                                                </Button>
-                                            </Grid>
-                                        </DataTemplate>
-                                    </ListView.ItemTemplate>
-                                </ListView>
+                                                    <ItemsControl ItemsSource="{Binding Items}" Margin="12,0,0,0">
+                                                        <ItemsControl.ItemTemplate>
+                                                            <DataTemplate>
+                                                                <Grid ColumnDefinitions="Auto,Auto,*,Auto,Auto,Auto"
+                                                                      RowDefinitions="Auto,Auto"
+                                                                      ColumnSpacing="8" Margin="0,2">
+                                                                    <CheckBox IsChecked="{Binding IsKeeper, Mode=TwoWay}"
+                                                                              Click="KeepCheck_Click"
+                                                                              Tag="{Binding}"
+                                                                              VerticalAlignment="Center"
+                                                                              ToolTipService.ToolTip="Marcada = se conserva; las demás del grupo se eliminan"
+                                                                              ToolTipService.Placement="Top" />
+                                                                    <ic:FluentIcon Grid.Column="1"
+                                                                                   Icon="{Binding FilePath, Converter={StaticResource FileTypeIcon}}"
+                                                                                   IconVariant="Regular" IconSize="Size16"
+                                                                                   VerticalAlignment="Center" />
+                                                                    <StackPanel Grid.Column="2" VerticalAlignment="Center">
+                                                                        <TextBlock Text="{Binding FileName}"
+                                                                                   FontWeight="SemiBold"
+                                                                                   TextTrimming="CharacterEllipsis" />
+                                                                        <TextBlock Text="{Binding FolderPath}"
+                                                                                   FontSize="11"
+                                                                                   Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                                                                   TextTrimming="CharacterEllipsis" />
+                                                                    </StackPanel>
+                                                                    <TextBlock Grid.Column="3"
+                                                                               Text="{Binding SizeDisplay}"
+                                                                               FontSize="12"
+                                                                               Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                                                               VerticalAlignment="Center" />
+                                                                    <Button Grid.Column="4"
+                                                                            Click="PreviewButton_Click"
+                                                                            Tag="{Binding FilePath}"
+                                                                            IsEnabled="{Binding IsPreviewable}"
+                                                                            Background="Transparent"
+                                                                            BorderThickness="0"
+                                                                            Padding="4"
+                                                                            VerticalAlignment="Center"
+                                                                            ToolTipService.ToolTip="{Binding PreviewToolTip}"
+                                                                            ToolTipService.Placement="Top">
+                                                                        <ic:FluentIcon Icon="{Binding PreviewIcon}" IconVariant="Regular" IconSize="Size16"
+                                                                                       Foreground="#E67E22" />
+                                                                    </Button>
+                                                                    <Button Grid.Column="5"
+                                                                            Click="DismissResultItem_Click"
+                                                                            Tag="{Binding FilePath}"
+                                                                            Background="Transparent"
+                                                                            BorderThickness="0"
+                                                                            Padding="4"
+                                                                            VerticalAlignment="Center"
+                                                                            Visibility="{Binding DismissVisibility}"
+                                                                            ToolTipService.ToolTip="Quitar de la lista"
+                                                                            ToolTipService.Placement="Top">
+                                                                        <ic:FluentIcon Icon="DismissCircle" IconVariant="Regular" IconSize="Size16"
+                                                                                       Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                                                                    </Button>
+                                                                    <Border Grid.Row="1" Grid.ColumnSpan="6"
+                                                                            Height="1" Margin="0,4,0,0"
+                                                                            Background="{ThemeResource TextFillColorSecondaryBrush}"
+                                                                            Opacity="0.35" />
+                                                                </Grid>
+                                                            </DataTemplate>
+                                                        </ItemsControl.ItemTemplate>
+                                                    </ItemsControl>
+                                                </StackPanel>
+                                            </DataTemplate>
+                                        </ItemsControl.ItemTemplate>
+                                    </ItemsControl>
+                                </ScrollViewer>
                             </TabViewItem>
 
                             <TabViewItem x:Name="PossibleTab" IsClosable="False">
@@ -303,84 +309,89 @@
                                         <TextBlock x:Name="PossibleTabHeader" Text="Posibles" VerticalAlignment="Center" />
                                     </StackPanel>
                                 </TabViewItem.Header>
-                                <ListView x:Name="PossibleListView" SelectionMode="None" MaxHeight="260">
-                                    <ListView.ItemTemplate>
-                                        <DataTemplate>
-                                            <Grid ColumnDefinitions="Auto,Auto,*,Auto,Auto,Auto,Auto,Auto"
-                                                  ColumnSpacing="8" Margin="0,2">
-                                                <CheckBox IsChecked="{Binding IsMarkedForDeletion, Mode=TwoWay}"
-                                                          VerticalAlignment="Center" />
-                                                <ic:FluentIcon Grid.Column="1"
-                                                               Icon="{Binding FilePath, Converter={StaticResource FileTypeIcon}}"
-                                                               IconVariant="Regular" IconSize="Size16"
-                                                               VerticalAlignment="Center" />
-                                                <StackPanel Grid.Column="2" VerticalAlignment="Center">
-                                                    <TextBlock Text="{Binding FileName}"
-                                                               FontWeight="SemiBold"
-                                                               TextTrimming="CharacterEllipsis" />
-                                                    <TextBlock Text="{Binding FolderPath}"
-                                                               FontSize="11"
-                                                               Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                                                               TextTrimming="CharacterEllipsis" />
-                                                </StackPanel>
-                                                <TextBlock Grid.Column="3"
-                                                           Text="{Binding SizeDisplay}"
-                                                           FontSize="12"
-                                                           Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                                                           VerticalAlignment="Center" />
-                                                <Border Grid.Column="4"
-                                                        CornerRadius="10"
-                                                        Padding="8,2"
-                                                        Background="{ThemeResource ControlFillColorDefaultBrush}"
-                                                        VerticalAlignment="Center">
-                                                    <TextBlock Text="{Binding RepeatDisplay}"
-                                                               FontSize="12" FontWeight="SemiBold"
-                                                               Foreground="#E74C3C" />
-                                                </Border>
-                                                <Border Grid.Column="5"
-                                                        CornerRadius="10"
-                                                        Padding="8,2"
-                                                        Background="{ThemeResource ControlFillColorDefaultBrush}"
-                                                        VerticalAlignment="Center">
-                                                    <StackPanel>
-                                                        <TextBlock Text="{Binding MatchDisplay}"
-                                                                   FontSize="12"
-                                                                   Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
-                                                        <TextBlock Text="{Binding MatchDetailDisplay}"
-                                                                   FontSize="11"
-                                                                   Foreground="#E67E22"
-                                                                   Opacity="0.9" />
+                                <ScrollViewer MaxHeight="260" VerticalScrollBarVisibility="Auto">
+                                    <ItemsControl ItemsSource="{x:Bind _possibleGroups, Mode=OneWay}">
+                                        <ItemsControl.ItemTemplate>
+                                            <DataTemplate>
+                                                <StackPanel Margin="0,4,0,8">
+                                                    <StackPanel Orientation="Horizontal" Spacing="6" Margin="0,0,0,4" VerticalAlignment="Center">
+                                                        <ic:FluentIcon Icon="{Binding MatchIcon}" IconVariant="Regular" IconSize="Size12"
+                                                                       Foreground="#E67E22" VerticalAlignment="Center" />
+                                                        <TextBlock Text="{Binding Title}" FontSize="12" FontWeight="SemiBold"
+                                                                   Foreground="#E67E22" VerticalAlignment="Center" />
+                                                        <TextBlock Text="{Binding Detail}" FontSize="11"
+                                                                   Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                                                   VerticalAlignment="Center" />
                                                     </StackPanel>
-                                                </Border>
-                                                <Button Grid.Column="6"
-                                                        Click="PreviewButton_Click"
-                                                        Tag="{Binding FilePath}"
-                                                        IsEnabled="{Binding IsPreviewable}"
-                                                        Background="Transparent"
-                                                        BorderThickness="0"
-                                                        Padding="4"
-                                                        VerticalAlignment="Center"
-                                                        ToolTipService.ToolTip="{Binding PreviewToolTip}"
-                                                        ToolTipService.Placement="Top">
-                                                    <ic:FluentIcon Icon="{Binding PreviewIcon}" IconVariant="Regular" IconSize="Size16"
-                                                                   Foreground="#E67E22" />
-                                                </Button>
-                                                <Button Grid.Column="7"
-                                                        Click="DismissResultItem_Click"
-                                                        Tag="{Binding FilePath}"
-                                                        Background="Transparent"
-                                                        BorderThickness="0"
-                                                        Padding="4"
-                                                        VerticalAlignment="Center"
-                                                        ToolTipService.ToolTip="Quitar de la lista"
-                                                        ToolTipService.Placement="Top">
-                                                    <ic:FluentIcon Icon="DismissCircle" IconVariant="Regular" IconSize="Size16"
-                                                                   Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
-                                                </Button>
-                                            </Grid>
-                                        </DataTemplate>
-                                    </ListView.ItemTemplate>
-                                </ListView>
+                                                    <ItemsControl ItemsSource="{Binding Items}" Margin="12,0,0,0">
+                                                        <ItemsControl.ItemTemplate>
+                                                            <DataTemplate>
+                                                                <Grid ColumnDefinitions="Auto,Auto,*,Auto,Auto,Auto"
+                                                                      RowDefinitions="Auto,Auto"
+                                                                      ColumnSpacing="8" Margin="0,2">
+                                                                    <CheckBox IsChecked="{Binding IsKeeper, Mode=TwoWay}"
+                                                                              Click="KeepCheck_Click"
+                                                                              Tag="{Binding}"
+                                                                              VerticalAlignment="Center"
+                                                                              ToolTipService.ToolTip="Marcada = se conserva; las demás del grupo se eliminan"
+                                                                              ToolTipService.Placement="Top" />
+                                                                    <ic:FluentIcon Grid.Column="1"
+                                                                                   Icon="{Binding FilePath, Converter={StaticResource FileTypeIcon}}"
+                                                                                   IconVariant="Regular" IconSize="Size16"
+                                                                                   VerticalAlignment="Center" />
+                                                                    <StackPanel Grid.Column="2" VerticalAlignment="Center">
+                                                                        <TextBlock Text="{Binding FileName}"
+                                                                                   FontWeight="SemiBold"
+                                                                                   TextTrimming="CharacterEllipsis" />
+                                                                        <TextBlock Text="{Binding FolderPath}"
+                                                                                   FontSize="11"
+                                                                                   Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                                                                   TextTrimming="CharacterEllipsis" />
+                                                                    </StackPanel>
+                                                                    <TextBlock Grid.Column="3"
+                                                                               Text="{Binding SizeDisplay}"
+                                                                               FontSize="12"
+                                                                               Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                                                               VerticalAlignment="Center" />
+                                                                    <Button Grid.Column="4"
+                                                                            Click="PreviewButton_Click"
+                                                                            Tag="{Binding FilePath}"
+                                                                            IsEnabled="{Binding IsPreviewable}"
+                                                                            Background="Transparent"
+                                                                            BorderThickness="0"
+                                                                            Padding="4"
+                                                                            VerticalAlignment="Center"
+                                                                            ToolTipService.ToolTip="{Binding PreviewToolTip}"
+                                                                            ToolTipService.Placement="Top">
+                                                                        <ic:FluentIcon Icon="{Binding PreviewIcon}" IconVariant="Regular" IconSize="Size16"
+                                                                                       Foreground="#E67E22" />
+                                                                    </Button>
+                                                                    <Button Grid.Column="5"
+                                                                            Click="DismissResultItem_Click"
+                                                                            Tag="{Binding FilePath}"
+                                                                            Background="Transparent"
+                                                                            BorderThickness="0"
+                                                                            Padding="4"
+                                                                            VerticalAlignment="Center"
+                                                                            Visibility="{Binding DismissVisibility}"
+                                                                            ToolTipService.ToolTip="Quitar de la lista"
+                                                                            ToolTipService.Placement="Top">
+                                                                        <ic:FluentIcon Icon="DismissCircle" IconVariant="Regular" IconSize="Size16"
+                                                                                       Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                                                                    </Button>
+                                                                    <Border Grid.Row="1" Grid.ColumnSpan="6"
+                                                                            Height="1" Margin="0,4,0,0"
+                                                                            Background="{ThemeResource TextFillColorSecondaryBrush}"
+                                                                            Opacity="0.35" />
+                                                                </Grid>
+                                                            </DataTemplate>
+                                                        </ItemsControl.ItemTemplate>
+                                                    </ItemsControl>
+                                                </StackPanel>
+                                            </DataTemplate>
+                                        </ItemsControl.ItemTemplate>
+                                    </ItemsControl>
+                                </ScrollViewer>
                             </TabViewItem>
 
                             <TabViewItem x:Name="DamagedTab" IsClosable="False">
@@ -395,9 +406,11 @@
                                     <ListView.ItemTemplate>
                                         <DataTemplate>
                                             <Grid ColumnDefinitions="Auto,Auto,Auto,*,Auto,Auto,Auto"
+                                                  RowDefinitions="Auto,Auto"
                                                   ColumnSpacing="8" Margin="0,2">
                                                 <CheckBox IsChecked="{Binding IsMarkedForDeletion, Mode=TwoWay}"
-                                                          VerticalAlignment="Center" />
+                                                          VerticalAlignment="Center"
+                                                          ToolTipService.ToolTip="Marcar para eliminar" />
                                                 <ic:FluentIcon Grid.Column="1"
                                                                Icon="ErrorCircle" IconVariant="Regular" IconSize="Size16"
                                                                Foreground="#C0392B"
@@ -441,6 +454,10 @@
                                                     <ic:FluentIcon Icon="DismissCircle" IconVariant="Regular" IconSize="Size16"
                                                                    Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
                                                 </Button>
+                                                <Border Grid.Row="1" Grid.ColumnSpan="7"
+                                                        Height="1" Margin="0,4,0,0"
+                                                        Background="{ThemeResource TextFillColorSecondaryBrush}"
+                                                        Opacity="0.35" />
                                             </Grid>
                                         </DataTemplate>
                                     </ListView.ItemTemplate>

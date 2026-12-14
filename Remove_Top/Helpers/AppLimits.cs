@@ -81,7 +81,7 @@ namespace Remove_Top.Helpers
         /// vez en el Renombrado Masivo. Los patrones se persisten en
         /// %LOCALAPPDATA%\Remove_Top\patterns.json y la UI los limita a este tope.
         /// </summary>
-        public const int BatchRenameMaxPatterns = 30;
+        public const int BatchRenameMaxPatterns = 50;
 
         /// <summary>
         /// Límite REAL de archivos que se procesan por ejecución en el
@@ -114,9 +114,17 @@ namespace Remove_Top.Helpers
         /// <summary>
         /// Máximo de canciones estéreo que se pueden procesar por lote en la
         /// Extracción de Stems (VocalSeparator). La UI encola hasta este número
-        /// de archivos por ejecución.
+        /// de archivos por ejecución (1 a la vez: menos memoria y el equipo
+        /// se mantiene responsive).
         /// </summary>
-        public const int VocalRemovalMaxFilesPerBatch = 5;
+        public const int VocalRemovalMaxFilesPerBatch = 1;
+
+        /// <summary>
+        /// Duración mínima (segundos) para mostrar la advertencia de
+        /// canción larga en Stems: una canción muy larga aún puede tardar
+        /// varios minutos en CPU. Solo es una advertencia, no bloquea.
+        /// </summary>
+        public const int VocalRemovalLongSongSeconds = 360;
 
         // ====================================================================
         // ETIQUETAS (Features/TagRemoval)
@@ -155,6 +163,23 @@ namespace Remove_Top.Helpers
         /// positivos por hash de archivos vacíos).
         /// </summary>
         public const long DuplicatesMinValidFileSizeBytes = 6 * 1024;
+
+        /// <summary>
+        /// Similitud mínima (0..1) entre dos huellas acústicas (Chromaprint)
+        /// para considerar que dos archivos son la MISMA grabación. 0.90 es
+        /// conservador: las copias reales de una misma toma quedan muy por
+        /// encima (bit error rate bajo) y canciones distintas muy por debajo.
+        /// Se aplica además la verificación de tamaño/duración del escáner.
+        /// </summary>
+        public const double DuplicatesAcousticSimilarity = 0.90;
+
+        /// <summary>
+        /// Segundos de audio que analiza fpcalc por archivo para generar la
+        /// huella acústica (flag -length). 60 s basta para distinguir
+        /// grabaciones y cuesta la mitad que los 120 s por defecto de
+        /// Chromaprint (la fase es CPU intensiva en bibliotecas grandes).
+        /// </summary>
+        public const int DuplicatesAcousticFingerprintSeconds = 60;
 
         /// <summary>
         /// Tope de lectura del previsualizador de documentos en Duplicados:
@@ -317,7 +342,10 @@ namespace Remove_Top.Helpers
 
         /// <summary>Descripción de la página de Extracción de Stems.</summary>
         public static string VocalRemovalPageDescription =>
-            $"Separa la voz del instrumental con IA. M\u00e1x. {VocalRemovalMaxFilesPerBatch} canciones por lote.";
+            $"Separa la canci\u00f3n en voz, bajo, melod\u00eda y bater\u00eda con IA. " +
+            (VocalRemovalMaxFilesPerBatch == 1
+                ? "Una canci\u00f3n a la vez."
+                : $"M\u00e1x. {VocalRemovalMaxFilesPerBatch} canciones por lote.");
 
         // ====================================================================
         // TÍTULOS, SUBTÍTULOS Y BADGES DE LAS PÁGINAS
@@ -350,7 +378,7 @@ namespace Remove_Top.Helpers
             "Lista los archivos .mp3 y .wav de la carpeta y edita sus nombres de forma rápida.";
 
         /// <summary>Título del encabezado de la página de Extracción de Stems.</summary>
-        public const string VocalRemovalPageTitle = "Stems — Extraer Voz";
+        public const string VocalRemovalPageTitle = "Stems \u2014 4 pistas";
 
         /// <summary>
         /// Subtítulo del encabezado de la página de Extracción de Stems

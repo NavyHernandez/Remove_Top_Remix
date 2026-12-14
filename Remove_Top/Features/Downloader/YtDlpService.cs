@@ -20,19 +20,25 @@ namespace Remove_Top.Features.Downloader
     /// <c>--newline</c>.
     ///
     /// Estrategia anti-bot: YouTube exige un "proof-of-origin" (PO token) que
-    /// genera el plugin bgutil con deno (ver <see cref="ToolManager"/>): con PO
-    /// tokens válidos el cliente <c>web</c> vuelve a ser viable y da los mejores
-    /// formatos. La descarga se intenta en cascada por cadenas de clientes (si
-    /// una cae en bloqueo, se prueba la siguiente tras una pausa), con
-    /// reintentos de red, IPv4 forzado y pausas para no disparar el check.
+    /// genera el plugin bgutil con deno (ver <see cref="ToolManager"/>). La
+    /// descarga se intenta en cascada por cadenas de clientes (si una cae en
+    /// bloqueo, se prueba la siguiente tras una pausa), con reintentos de red,
+    /// IPv4 forzado y pausas para no disparar el check.
     /// </summary>
     public sealed class YtDlpService
     {
         /// <summary>Prefijo con el que yt-dlp imprime la ruta final (evita ambigüedad con espacios).</summary>
         private const string PathSentinel = "onedj:";
 
-        /// <summary>Cadena principal de clientes (con PO tokens el web rinde mejor).</summary>
-        private const string PrimaryClientChain = "web,web_embedded,tv,web_safari,mweb";
+        /// <summary>
+        /// Cadena principal de clientes. Se usa <c>default</c> (el conjunto que
+        /// elige yt-dlp) porque una lista que empieza con <c>web</c> dispara un
+        /// UnboundLocalError interno de yt-dlp ("new_player_ytcfg") cuando el
+        /// primer cliente procesado es el de la página web: TODAS las descargas
+        /// fallaban con ese error. Con PO tokens + cookies, <c>default</c>
+        /// resuelve y descarga correctamente.
+        /// </summary>
+        private const string PrimaryClientChain = "default";
 
         /// <summary>Cadenas de respaldo si la principal cae en bloqueo anti-bot.</summary>
         private static readonly string[] FallbackClientChains = ["tv,web_safari,mweb", "android"];

@@ -13,6 +13,121 @@
 
     <Page.Resources>
         <helpers:FileTypeIconConverter x:Key="FileTypeIcon" />
+
+        <!-- Check compacto propio (caja de 16 px) con el verde de la
+             funcionalidad. La plantilla de WinUI fija 20 px y no responde a
+             FontSize. Solo esta página. -->
+        <Style x:Key="BatchRenameCheckStyle" TargetType="CheckBox">
+            <Setter Property="FontSize" Value="11" />
+            <Setter Property="MinWidth" Value="0" />
+            <Setter Property="MinHeight" Value="0" />
+            <Setter Property="Padding" Value="8,2,0,2" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="CheckBox">
+                        <Grid x:Name="RootGrid" Background="Transparent">
+                            <VisualStateManager.VisualStateGroups>
+                                <VisualStateGroup x:Name="CommonStates">
+                                    <VisualState x:Name="Normal" />
+                                    <VisualState x:Name="PointerOver">
+                                        <Storyboard>
+                                            <ObjectAnimationUsingKeyFrames Storyboard.TargetName="CheckBoxBorder" Storyboard.TargetProperty="Opacity">
+                                                <DiscreteObjectKeyFrame KeyTime="0" Value="0.85" />
+                                            </ObjectAnimationUsingKeyFrames>
+                                        </Storyboard>
+                                    </VisualState>
+                                    <VisualState x:Name="Pressed">
+                                        <Storyboard>
+                                            <ObjectAnimationUsingKeyFrames Storyboard.TargetName="CheckBoxBorder" Storyboard.TargetProperty="Opacity">
+                                                <DiscreteObjectKeyFrame KeyTime="0" Value="0.7" />
+                                            </ObjectAnimationUsingKeyFrames>
+                                        </Storyboard>
+                                    </VisualState>
+                                    <VisualState x:Name="Disabled">
+                                        <Storyboard>
+                                            <ObjectAnimationUsingKeyFrames Storyboard.TargetName="RootGrid" Storyboard.TargetProperty="Opacity">
+                                                <DiscreteObjectKeyFrame KeyTime="0" Value="0.5" />
+                                            </ObjectAnimationUsingKeyFrames>
+                                        </Storyboard>
+                                    </VisualState>
+                                </VisualStateGroup>
+                                <VisualStateGroup x:Name="CheckStates">
+                                    <VisualState x:Name="Unchecked" />
+                                    <VisualState x:Name="Checked">
+                                        <Storyboard>
+                                            <ObjectAnimationUsingKeyFrames Storyboard.TargetName="CheckBoxBorder" Storyboard.TargetProperty="Background">
+                                                <DiscreteObjectKeyFrame KeyTime="0" Value="#70AD47" />
+                                            </ObjectAnimationUsingKeyFrames>
+                                            <ObjectAnimationUsingKeyFrames Storyboard.TargetName="CheckBoxBorder" Storyboard.TargetProperty="BorderBrush">
+                                                <DiscreteObjectKeyFrame KeyTime="0" Value="#70AD47" />
+                                            </ObjectAnimationUsingKeyFrames>
+                                            <ObjectAnimationUsingKeyFrames Storyboard.TargetName="CheckGlyph" Storyboard.TargetProperty="Visibility">
+                                                <DiscreteObjectKeyFrame KeyTime="0" Value="Visible" />
+                                            </ObjectAnimationUsingKeyFrames>
+                                        </Storyboard>
+                                    </VisualState>
+                                    <VisualState x:Name="Indeterminate">
+                                        <Storyboard>
+                                            <ObjectAnimationUsingKeyFrames Storyboard.TargetName="CheckBoxBorder" Storyboard.TargetProperty="Background">
+                                                <DiscreteObjectKeyFrame KeyTime="0" Value="#70AD47" />
+                                            </ObjectAnimationUsingKeyFrames>
+                                            <ObjectAnimationUsingKeyFrames Storyboard.TargetName="IndeterminateGlyph" Storyboard.TargetProperty="Visibility">
+                                                <DiscreteObjectKeyFrame KeyTime="0" Value="Visible" />
+                                            </ObjectAnimationUsingKeyFrames>
+                                        </Storyboard>
+                                    </VisualState>
+                                </VisualStateGroup>
+                            </VisualStateManager.VisualStateGroups>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="*" />
+                            </Grid.ColumnDefinitions>
+                            <Grid x:Name="CheckBoxGrid" Width="16" Height="16" VerticalAlignment="Center">
+                                <Border x:Name="CheckBoxBorder"
+                                        Background="Transparent"
+                                        BorderBrush="#70AD47"
+                                        BorderThickness="1.5"
+                                        CornerRadius="3" />
+                                <FontIcon x:Name="CheckGlyph"
+                                          FontFamily="{ThemeResource SymbolThemeFontFamily}"
+                                          Glyph="&#xE73E;"
+                                          FontSize="10"
+                                          Foreground="White"
+                                          Visibility="Collapsed"
+                                          HorizontalAlignment="Center"
+                                          VerticalAlignment="Center" />
+                                <Border x:Name="IndeterminateGlyph"
+                                        Background="White"
+                                        Width="6" Height="6"
+                                        CornerRadius="1"
+                                        Visibility="Collapsed" />
+                            </Grid>
+                            <ContentPresenter Grid.Column="1"
+                                              Content="{TemplateBinding Content}"
+                                              FontSize="{TemplateBinding FontSize}"
+                                              Foreground="{TemplateBinding Foreground}"
+                                              Margin="8,2,0,2"
+                                              VerticalAlignment="Center" />
+                        </Grid>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <!-- Entrada del popup de patrón duplicado: la tarjeta sube con rebote
+             y el velo aparece con fundido (mismo patrón que Descargas/Cuenta). -->
+        <Storyboard x:Name="DuplicatePopupShowStoryboard">
+            <DoubleAnimation Storyboard.TargetName="DuplicatePopupCard"
+                             Storyboard.TargetProperty="(UIElement.RenderTransform).(TranslateTransform.Y)"
+                             From="120" To="0" Duration="0:0:0.55">
+                <DoubleAnimation.EasingFunction>
+                    <BounceEase Bounces="3" Bounciness="2" EasingMode="EaseOut" />
+                </DoubleAnimation.EasingFunction>
+            </DoubleAnimation>
+            <DoubleAnimation Storyboard.TargetName="DuplicatePopupOverlay"
+                             Storyboard.TargetProperty="Opacity"
+                             From="0" To="1" Duration="0:0:0.2" />
+        </Storyboard>
     </Page.Resources>
 
     <controls:DropTargetControl
@@ -103,6 +218,12 @@
                                     Foreground="#70AD47"
                                     BorderThickness="1.5" />
                         </Grid>
+
+                        <CheckBox x:Name="SeparatorSpaceCheckBox"
+                                  Content="Convertir guiones (_ -) en espacios"
+                                  IsChecked="True"
+                                  Foreground="#70AD47"
+                                  Style="{StaticResource BatchRenameCheckStyle}" />
 
                         <!-- Pattern chips -->
                         <Border x:Name="PatternsContainer"
@@ -495,6 +616,58 @@
 
             </StackPanel>
         </ScrollViewer>
+
+        <!-- Popup de patrón duplicado: velo + tarjeta que sube rebotando. -->
+        <Border x:Name="DuplicatePopupOverlay"
+                Grid.RowSpan="2"
+                Margin="-24"
+                Background="#66000000"
+                Visibility="Collapsed"
+                Tapped="DuplicatePopupOverlay_Tapped">
+            <Border x:Name="DuplicatePopupCard"
+                     MaxWidth="380"
+                     CornerRadius="16"
+                     Padding="24"
+                     BorderThickness="1"
+                     BorderBrush="#70AD47"
+                     Background="{ThemeResource LayerFillColorDefaultBrush}"
+                     HorizontalAlignment="Center"
+                     VerticalAlignment="Center">
+                <Border.RenderTransform>
+                    <TranslateTransform Y="120" />
+                </Border.RenderTransform>
+                <StackPanel Spacing="12">
+                    <Border Width="56" Height="56"
+                            CornerRadius="28"
+                            Background="#33E67E22"
+                            HorizontalAlignment="Center">
+                        <ic:FluentIcon Icon="Warning" IconVariant="Regular" IconSize="Size24"
+                                       Foreground="#E67E22"
+                                       HorizontalAlignment="Center"
+                                       VerticalAlignment="Center" />
+                    </Border>
+                    <TextBlock Text="Patrón duplicado"
+                               FontSize="18" FontWeight="Bold"
+                               TextAlignment="Center"
+                               HorizontalAlignment="Center" />
+                    <TextBlock x:Name="DuplicatePopupSubtitle"
+                               FontSize="13"
+                               Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                               TextWrapping="Wrap"
+                               TextAlignment="Center"
+                               HorizontalAlignment="Center" />
+                    <Button Content="Entendido"
+                            Click="DuplicatePopupCloseButton_Click"
+                            CornerRadius="6"
+                            HorizontalAlignment="Stretch"
+                            MinWidth="160"
+                            Background="#70AD47"
+                            Foreground="White"
+                            BorderThickness="0"
+                            FontWeight="SemiBold" />
+                </StackPanel>
+            </Border>
+        </Border>
         </Grid>
         </controls:DropTargetControl.Host>
     </controls:DropTargetControl>

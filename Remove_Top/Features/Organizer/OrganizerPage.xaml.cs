@@ -232,12 +232,33 @@ namespace Remove_Top.Features.Organizer
             await PlaySongAsync(item);
         }
 
-        /// <summary>Clic en cualquier parte de la fila = reproducir (IsItemClickEnabled).</summary>
+        /// <summary>Clic en cualquier parte de la fila = reproducir (IsItemClickEnabled).
+        /// Con selección múltiple (Ctrl/Shift) solo se marca; no se reproduce.</summary>
         private async void SongList_ItemClick(object sender, ItemClickEventArgs e)
         {
             if (_isBusy) return;
+            if (SongListView.SelectedItems.Count > 1) return;
             if (e.ClickedItem is SongItem item)
                 await PlaySongAsync(item);
+        }
+
+        /// <summary>Quita la canción de la lista de trabajo (el disco no se
+        /// toca: sin Papelera, sin confirmación). Si era la pista sonando,
+        /// SyncPlaylist detiene y libera el archivo.</summary>
+        private void DismissSong_Click(object sender, RoutedEventArgs e)
+        {
+            if (_isBusy) return;
+            if (sender is not FrameworkElement { DataContext: SongItem item }) return;
+            int idx = FindSongIndex(item.FilePath);
+            if (idx < 0) return;
+
+            bool wasPlaying = string.Equals(PlayerBar.CurrentPath, item.FilePath, StringComparison.OrdinalIgnoreCase);
+            _songs.RemoveAt(idx);
+            PlayerBar.SyncPlaylist(_songs);
+            if (wasPlaying) _playingPath = "";
+            _page = SongPager.ClampPage(_page, _songs.Count, PageSize);
+            RebuildPageItems();
+            UpdateUi();
         }
 
         /// <summary>Traga el Tapped de los botones internos (▶/✕/x): evita que
@@ -285,16 +306,22 @@ namespace Remove_Top.Features.Organizer
             UpdateUi();
         }
 
-        /// <summary>Arrastre interno: la fila arrastrada comparte su ruta como texto.</summary>
+        /// <summary>Arrastre interno: comparte las rutas arrastradas como texto,
+        /// una por línea. Con selección múltiple se arrastran todas y se mueven
+        /// juntas en el slot.</summary>
         private void List_DragItemsStarting(object sender, DragItemsStartingEventArgs e)
         {
             ClearDragHighlights();
-            if (e.Items.Count == 0 || e.Items[0] is not SongItem item)
+            var paths = e.Items.OfType<SongItem>()
+                .Select(i => i.FilePath)
+                .Where(p => !string.IsNullOrEmpty(p))
+                .ToList();
+            if (paths.Count == 0)
             {
                 e.Cancel = true;
                 return;
             }
-            e.Data.SetText(item.FilePath);
+            e.Data.SetText(string.Join("\n", paths));
             e.Data.RequestedOperation = DataPackageOperation.Move;
         }
 

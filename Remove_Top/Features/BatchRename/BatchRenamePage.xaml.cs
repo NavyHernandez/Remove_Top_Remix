@@ -10,6 +10,7 @@ using System.Collections.ObjectModel;
 using System.IO;
 using System.Linq;
 using System.Text.Json;
+using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
 
@@ -99,8 +100,15 @@ namespace Remove_Top.Features.BatchRename
                 var texts = JsonSerializer.Deserialize<string[]>(json);
                 if (texts != null)
                 {
+                    // Limpia los patrones heredados del JSON (espacios de la
+                    // versión previa que solo hacía Trim, o ninguno).
                     foreach (var t in texts.Take(AppLimits.BatchRenameMaxPatterns))
-                        _patterns.Add(new RenamePattern { Text = t });
+                    {
+                        var clean = CleanPattern(t);
+                        if (clean.Length > 0 &&
+                            !_patterns.Any(p => AccentFolder.AreEquivalent(p.Text, clean)))
+                            _patterns.Add(new RenamePattern { Text = clean });
+                    }
                 }
             }
             catch { }
@@ -171,6 +179,15 @@ namespace Remove_Top.Features.BatchRename
 
         private void AddPattern()
         {
+            // Si el patrón ya existe (sin distinguir mayúsculas ni acentos) se
+            // avisa con un popup en vez de fallar en silencio.
+            var text = CleanPattern(PatternInput.Text);
+            if (text.Length > 0 && _patterns.Any(p => AccentFolder.AreEquivalent(p.Text, text)))
+            {
+                ShowDuplicatePopup(text);
+                return;
+            }
+
             if (TryAddPattern(PatternInput.Text))
             {
                 PatternInput.Text = "";
@@ -179,15 +196,35 @@ namespace Remove_Top.Features.BatchRename
         }
 
         /// <summary>
+        /// Muestra el popup de "patrón duplicado" con el texto rechazado.
+        /// El velo y la tarjeta se animan con rebote (patrón de Descargas/Cuenta).
+        /// </summary>
+        private void ShowDuplicatePopup(string pattern)
+        {
+            DuplicatePopupSubtitle.Text = $"El patrón «{pattern}» ya está en la lista.";
+            DuplicatePopupOverlay.Visibility = Visibility.Visible;
+            DuplicatePopupShowStoryboard.Begin();
+        }
+
+        private void DuplicatePopupCloseButton_Click(object sender, RoutedEventArgs e)
+            => DuplicatePopupOverlay.Visibility = Visibility.Collapsed;
+
+        private void DuplicatePopupOverlay_Tapped(object sender, TappedRoutedEventArgs e)
+            => DuplicatePopupOverlay.Visibility = Visibility.Collapsed;
+
+        /// <summary>
         /// Agrega un patrón a la lista si es válido (no vacío, no duplicado y
-        /// dentro del máximo). Persiste, actualiza la UI y la vista previa.
+        /// dentro del máximo). Se limpia al entrar: Trim + colapso de espacios
+        /// internos múltiples («DJ  Mix» → «DJ Mix»), y el anti-duplicado
+        /// compara sin mayúsculas ni acentos («canción» y «CANCION» se
+        /// rechazan como el mismo patrón). Persiste, actualiza la UI y la vista previa.
         /// Devuelve false si no se pudo agregar.
         /// </summary>
         private bool TryAddPattern(string? rawText)
         {
-            var text = (rawText ?? "").Trim();
+            var text = CleanPattern(rawText);
             if (string.IsNullOrEmpty(text) || _patterns.Count >= AppLimits.BatchRenameMaxPatterns) return false;
-            if (_patterns.Any(p => p.Text.Equals(text, StringComparison.OrdinalIgnoreCase))) return false;
+            if (_patterns.Any(p => AccentFolder.AreEquivalent(p.Text, text))) return false;
 
             _patterns.Add(new RenamePattern { Text = text });
             SavePatterns();
@@ -195,6 +232,15 @@ namespace Remove_Top.Features.BatchRename
             UpdatePreview();
             return true;
         }
+
+        /// <summary>
+        /// Limpia un patrón tal como se guarda: quita espacios de los bordes
+        /// y colapsa los espacios internos múltiples a uno solo.
+        /// </summary>
+        private static string CleanPattern(string? rawText) =>
+            WhitespaceRegex.Replace((rawText ?? "").Trim(), " ");
+
+        private static readonly Regex WhitespaceRegex = new(@"\s+", RegexOptions.Compiled);
 
         private void RemovePattern_Click(object sender, RoutedEventArgs e)
         {
@@ -333,6 +379,7 @@ namespace Remove_Top.Features.BatchRename
             Source.SetEnabled(false);
             PatternInput.IsEnabled = false;
             AddPatternButton.IsEnabled = false;
+            SeparatorSpaceCheckBox.IsEnabled = false;
             ProgressSection.Visibility = Visibility.Visible;
             ResultsSection.Visibility = Visibility.Visible;
 
@@ -365,7 +412,8 @@ namespace Remove_Top.Features.BatchRename
 
             try
             {
-                await renamer.ProcessFilesAsync(files, patterns, progress, _cts.Token);
+                await renamer.ProcessFilesAsync(files, patterns, progress, _cts.Token,
+                    SeparatorSpaceCheckBox.IsChecked == true);
 
                 // Un solo scroll al final (antes era uno por archivo).
                 if (_results.Count > 0)
@@ -406,6 +454,7 @@ namespace Remove_Top.Features.BatchRename
                 Source.SetEnabled(true);
                 PatternInput.IsEnabled = true;
                 AddPatternButton.IsEnabled = true;
+                SeparatorSpaceCheckBox.IsEnabled = true;
                 _cts?.Dispose();
                 _cts = null;
                 RestartButton.Visibility = Visibility.Visible;

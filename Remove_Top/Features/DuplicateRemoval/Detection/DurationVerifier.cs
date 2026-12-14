@@ -26,6 +26,10 @@ namespace Remove_Top.Features.DuplicateRemoval.Detection
     ///   la duración es prácticamente igual (&lt;= SubsetMatchDurationTolerance).
     ///   Si no se confirma (p. ej. 4:10 vs 3:31), son canciones distintas que
     ///   comparten palabras y se eliminan del grupo (falso positivo).
+    /// - Grupos por huella acústica (AcousticMatch): la huella ya demostró que
+    ///   SUENA igual; aquí se añade la misma salvaguarda que SubsetMatch
+    ///   (tamaño exacto o duración ±10 %) para descartar radio-edits/versions
+    ///   que comparten los primeros segundos analizados pero duran distinto.
     ///
     /// Los archivos que no son audio o cuya duración no se puede leer (null)
     /// no son verificables y se conservan con la lógica de detección original.
@@ -134,6 +138,7 @@ namespace Remove_Top.Features.DuplicateRemoval.Detection
             bool isKeyword = kind == DuplicateMatchKind.ProbableByKeyword;
             bool isSameName = kind == DuplicateMatchKind.SameName;
             bool isSubsetMatch = kind == DuplicateMatchKind.SubsetMatch;
+            bool isAcoustic = kind == DuplicateMatchKind.AcousticMatch;
 
             // Referencia de duración del grupo: el keeper o cualquier duplicado conocido.
             double? reference = GetDuration(group.KeeperPath, durations);
@@ -145,6 +150,11 @@ namespace Remove_Top.Features.DuplicateRemoval.Detection
                     if (d.HasValue) { reference = d; break; }
                 }
             }
+
+            // Rellena la duración de la fila conservada (KeeperItem) para que
+            // su badge de detalle muestre el tiempo igual que las demás copias.
+            if (group.KeeperItem != null)
+                group.KeeperItem.DurationSeconds = GetDuration(group.KeeperPath, durations);
 
             var remaining = new List<DuplicateItem>(group.Duplicates.Count);
             foreach (var item in group.Duplicates)
@@ -182,6 +192,20 @@ namespace Remove_Top.Features.DuplicateRemoval.Detection
                     // prácticamente igual (misma canción, misma longitud). Si
                     // ninguna se cumple, son canciones distintas que comparten
                     // palabras y se eliminan del grupo (falso positivo).
+                    bool sizeConfirms = item.SameSize;
+                    bool durationConfirms = itemDur.HasValue && reference.HasValue &&
+                        SubsetDurationsMatch(itemDur.Value, reference.Value);
+                    item.DurationMatches = durationConfirms;
+                    if (!sizeConfirms && !durationConfirms) continue;
+                }
+                else if (isAcoustic)
+                {
+                    // Huella acústica: la huella demostró que SUENA igual, pero
+                    // se exige la misma salvaguarda que SubsetMatch (tamaño
+                    // exacto o duración ±10 %). Cubre el caso radio-edit vs
+                    // extended: comparten el prefijo de 60 s analizado (huella
+                    // alta) y duran el doble; sin esta guarda quedarían
+                    // marcados como duplicados de la misma grabación.
                     bool sizeConfirms = item.SameSize;
                     bool durationConfirms = itemDur.HasValue && reference.HasValue &&
                         SubsetDurationsMatch(itemDur.Value, reference.Value);
@@ -236,7 +260,12 @@ namespace Remove_Top.Features.DuplicateRemoval.Detection
             return min > 0 && Math.Max(a, b) / min > SameNameMaxDurationRatio;
         }
 
-        private static bool IsAudioPath(string path) => AudioExtensions.Contains(Path.GetExtension(path));
+        /// <summary>
+        /// Indica si la extensión del path es de audio soportado (lista
+        /// compartida con el detector de huellas acústicas: fpcalc decodifica
+        /// los mismos formatos que aquí se verifican por duración).
+        /// </summary>
+        internal static bool IsAudioPath(string path) => AudioExtensions.Contains(Path.GetExtension(path));
 
         private static double? GetDuration(string path, IReadOnlyDictionary<string, double> durations)
             => path.Length > 0 && durations.TryGetValue(path, out double d) ? d : null;

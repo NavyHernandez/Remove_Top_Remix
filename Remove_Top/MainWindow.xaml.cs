@@ -170,7 +170,9 @@ namespace Remove_Top
             }
             catch (Exception ex)
             {
-                WriteLog($"NavView_ItemInvoked: {ex.Message}{Environment.NewLine}{ex.StackTrace}");
+                var inner = ex is System.Reflection.TargetInvocationException tie && tie.InnerException != null
+                    ? tie.InnerException : ex;
+                WriteLog($"NavView_ItemInvoked: {inner.GetType().Name}: {inner.Message}{Environment.NewLine}{inner.StackTrace}");
             }
         }
     }

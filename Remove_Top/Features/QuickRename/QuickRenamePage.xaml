@@ -11,8 +11,6 @@
     mc:Ignorable="d">
 
     <Page.Resources>
-        <local:ChipBackgroundConverter x:Key="ChipBackgroundConverter" />
-
         <!-- Entrada del popup de patrón: la tarjeta sube con rebote y el velo aparece con fundido. -->
         <Storyboard x:Name="PatternPopupShowStoryboard">
             <DoubleAnimation Storyboard.TargetName="PatternPopupCard"
@@ -120,15 +118,16 @@
                                        VerticalAlignment="Center"
                                        HorizontalAlignment="Right" />
                             <Button Grid.Column="2"
-                                     x:Name="ReorderButton"
-                                    Click="ReorderButton_Click"
+                                     x:Name="UndoButton"
+                                    Click="UndoButton_Click"
                                     CornerRadius="4"
+                                    Padding="6"
                                     IsEnabled="False"
                                     Background="Transparent"
                                     BorderBrush="#E67E22"
                                     Foreground="#E67E22"
                                     BorderThickness="1.5"
-                                    ToolTipService.ToolTip="Dividir el nombre en partes y reordenarlas (guion o espacio)" />
+                                    ToolTipService.ToolTip="Deshacer el último cambio de una herramienta" />
                             <DropDownButton Grid.Column="3"
                                      x:Name="CaseButton"
                                      CornerRadius="4"
@@ -138,7 +137,7 @@
                                      BorderBrush="#E67E22"
                                      Foreground="#E67E22"
                                      BorderThickness="1.5"
-                                     ToolTipService.ToolTip="Cambiar mayúsculas / minúsculas">
+                                     ToolTipService.ToolTip="Cambiar mayúsculas / minúsculas y numeración">
                                 <DropDownButton.Flyout>
                                     <MenuFlyout>
                                         <MenuFlyoutItem x:Name="UppercaseItem"
@@ -154,6 +153,17 @@
                                         <MenuFlyoutItem x:Name="TitleCaseItem"
                                                         Text="Capitalizar Palabras"
                                                         Tag="title"
+                                                        FontSize="12"
+                                                        Click="CaseItem_Click" />
+                                        <MenuFlyoutSeparator />
+                                        <MenuFlyoutItem x:Name="StripNumberItem"
+                                                        Text="Quitar prefijo numérico (1-100)"
+                                                        Tag="stripnum"
+                                                        FontSize="12"
+                                                        Click="CaseItem_Click" />
+                                        <MenuFlyoutItem x:Name="EnumerateItem"
+                                                        Text="Enumerar canciones (01, 02...)"
+                                                        Tag="enumerate"
                                                         FontSize="12"
                                                         Click="CaseItem_Click" />
                                     </MenuFlyout>
@@ -193,24 +203,38 @@
                         </Grid>
                         <ListView x:Name="FilesListView"
                                   SelectionMode="None"
+                                  CanReorderItems="True"
+                                  CanDragItems="True"
+                                  AllowDrop="True"
                                   MaxHeight="380">
                             <ListView.ItemTemplate>
                                 <DataTemplate>
                                     <Grid ColumnDefinitions="Auto,Auto,*,Auto"
                                           ColumnSpacing="8"
                                           Margin="0,2">
-                                        <CheckBox x:Name="GuideCheckBox"
-                                                  IsChecked="{Binding IsGuide, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
-                                                  Click="GuideCheckBox_Click"
-                                                  VerticalAlignment="Center"
-                                                  MinWidth="24"
-                                                  ToolTipService.ToolTip="Marcar como canción guía para reordenar" />
-                                        <ic:FluentIcon Grid.Column="1"
-                                                       Icon="{Binding Icon}"
-                                                       IconVariant="Regular" IconSize="Size16"
-                                                       VerticalAlignment="Center" />
+                                        <Button Click="DismissItem_Click"
+                                                Width="24" Height="24" Padding="0"
+                                                CornerRadius="12"
+                                                Background="Transparent"
+                                                BorderThickness="0"
+                                                VerticalAlignment="Center"
+                                                ToolTipService.ToolTip="Quitar de la lista">
+                                            <ic:FluentIcon Icon="Dismiss" IconVariant="Regular" IconSize="Size12"
+                                                           Foreground="#E67E22" />
+                                        </Button>
+                                        <local:DragHandleGrid Grid.Column="1"
+                                                              Background="Transparent"
+                                                              Margin="2"
+                                                              VerticalAlignment="Center"
+                                                              ToolTipService.ToolTip="Arrastra el icono para mover la canción arriba o abajo">
+                                            <ic:FluentIcon Icon="{Binding Icon}"
+                                                           IconVariant="Regular" IconSize="Size16" />
+                                        </local:DragHandleGrid>
                                         <TextBox Grid.Column="2"
                                                  Text="{Binding CurrentName, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                                 GotFocus="NameTextBox_GotFocus"
+                                                 LostFocus="NameTextBox_LostFocus"
+                                                 TextChanged="NameTextBox_TextChanged"
                                                  CornerRadius="4"
                                                  FontFamily="Consolas" />
                                         <StackPanel Grid.Column="3"
@@ -227,148 +251,8 @@
                                    Foreground="{ThemeResource TextFillColorSecondaryBrush}">
                             <Run Text="Edita los nombres en las cajas de texto y pulsa " />
                             <Run FontWeight="Bold" Text="Aplicar cambios" />
-                            <Run Text=". La extensión se puede modificar." />
+                            <Run Text=". La extensión se puede modificar. Arrastra el icono de una fila para moverla arriba o abajo." />
                         </TextBlock>
-                    </StackPanel>
-                </Border>
-
-                <!-- ==================================================== -->
-                <!-- REORDENAR PARTES DEL NOMBRE                       -->
-                <!-- ==================================================== -->
-                <Border x:Name="ReorderSection"
-                        BorderBrush="{ThemeResource ControlElevationBorderBrush}"
-                        BorderThickness="1"
-                        CornerRadius="8"
-                        Padding="16"
-                        Background="{ThemeResource LayerFillColorDefaultBrush}"
-                        Visibility="Collapsed">
-                    <StackPanel Spacing="12">
-                        <Grid ColumnDefinitions="Auto,*" ColumnSpacing="12">
-                            <TextBlock Text="Reordenar partes"
-                                       FontSize="16" FontWeight="SemiBold"
-                                       VerticalAlignment="Center" />
-                            <StackPanel Grid.Column="1"
-                                        Orientation="Horizontal"
-                                        Spacing="8"
-                                        HorizontalAlignment="Right"
-                                        VerticalAlignment="Center">
-                                <Button x:Name="UndoReorderButton"
-                                        Click="UndoReorderButton_Click"
-                                        Padding="6"
-                                        CornerRadius="4"
-                                        IsEnabled="False"
-                                        Background="Transparent"
-                                        BorderBrush="#E67E22"
-                                        Foreground="#E67E22"
-                                        BorderThickness="1.5"
-                                        ToolTipService.ToolTip="Deshacer el último cambio" />
-                                <TextBlock Text="Separador:"
-                                           FontSize="12"
-                                           Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                                           VerticalAlignment="Center" />
-                                <ComboBox x:Name="SeparatorCombo"
-                                          SelectedIndex="1"
-                                          SelectionChanged="SeparatorCombo_SelectionChanged"
-                                          MinWidth="140" />
-                            </StackPanel>
-                        </Grid>
-
-                        <TextBlock x:Name="ReorderSampleText"
-                                   FontSize="12"
-                                   Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                                   TextWrapping="Wrap" />
-
-                        <TextBlock Text="Arrastra las etiquetas para ordenarlas:"
-                                   FontSize="12" FontWeight="SemiBold"
-                                   Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
-                        <ListView x:Name="ReorderList"
-                                  SelectionMode="None"
-                                  CanReorderItems="True"
-                                  AllowDrop="True"
-                                  HorizontalContentAlignment="Stretch">
-                            <ListView.ItemsPanel>
-                                <ItemsPanelTemplate>
-                                    <ItemsStackPanel Orientation="Horizontal" />
-                                </ItemsPanelTemplate>
-                            </ListView.ItemsPanel>
-                            <ListView.ItemTemplate>
-                                <DataTemplate>
-                                    <Border CornerRadius="8" Padding="8,4"
-                                            Background="{Binding Converter={StaticResource ChipBackgroundConverter}}"
-                                            DoubleTapped="ReorderChip_DoubleTapped"
-                                            RightTapped="ReorderChip_RightTapped"
-                                            Margin="0,2">
-                                        <StackPanel Orientation="Horizontal" Spacing="6"
-                                                    VerticalAlignment="Center">
-                                            <Border CornerRadius="4" Padding="4,1"
-                                                    Background="#E67E22">
-                                                <TextBlock Text="{Binding BadgeText}"
-                                                           FontSize="10" FontWeight="SemiBold"
-                                                           Foreground="White"
-                                                           VerticalAlignment="Center" />
-                                            </Border>
-                                            <TextBlock Text="{Binding Text}"
-                                                       FontSize="12"
-                                                       VerticalAlignment="Center"
-                                                       TextWrapping="NoWrap" />
-                                        </StackPanel>
-                                    </Border>
-                                </DataTemplate>
-                            </ListView.ItemTemplate>
-                        </ListView>
-
-                        <TextBlock x:Name="ReorderHelpText"
-                                   FontSize="11"
-                                   Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                                   TextWrapping="Wrap"
-                                   Text="Doble clic en una etiqueta la selecciona como fuente y doble clic en otra la une a un solo bloque. Clic derecho en un bloque unido lo separa." />
-
-                        <TextBlock x:Name="ReorderPreviewListHeader"
-                                   FontSize="12" FontWeight="SemiBold"
-                                   Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                                   Text="Vista previa de los primeros archivos (10)" />
-                        <ListView x:Name="ReorderPreviewList"
-                                  SelectionMode="None"
-                                  MaxHeight="200"
-                                  Visibility="Collapsed">
-                            <ListView.ItemTemplate>
-                                <DataTemplate>
-                                    <Grid ColumnDefinitions="Auto,*" ColumnSpacing="8"
-                                          Margin="0,2">
-                                        <TextBlock Text="&#x2022;"
-                                                   FontSize="12"
-                                                   Foreground="#E67E22"
-                                                   VerticalAlignment="Center" />
-                                        <TextBlock Grid.Column="1"
-                                                   Text="{Binding Result}"
-                                                   FontSize="12"
-                                                   FontFamily="Consolas"
-                                                   TextWrapping="Wrap"
-                                                   VerticalAlignment="Center" />
-                                    </Grid>
-                                </DataTemplate>
-                            </ListView.ItemTemplate>
-                        </ListView>
-
-                        <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="8">
-                            <Button x:Name="ApplyReorderButton"
-                                    Content="Aplicar a todos"
-                                    Click="ApplyReorderButton_Click"
-                                    CornerRadius="4"
-                                    Height="36"
-                                    HorizontalAlignment="Right"
-                                    Background="#E67E22" Foreground="White" BorderThickness="0" />
-                            <Button Grid.Column="1"
-                                    x:Name="CancelReorderButton"
-                                    Content="Cancelar"
-                                    Click="CancelReorderButton_Click"
-                                    CornerRadius="4"
-                                    Height="36"
-                                    Background="Transparent"
-                                    BorderBrush="#E67E22"
-                                    Foreground="#E67E22"
-                                    BorderThickness="1.5" />
-                        </Grid>
                     </StackPanel>
                 </Border>
 

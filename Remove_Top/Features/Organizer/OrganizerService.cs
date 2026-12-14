@@ -21,6 +21,12 @@ namespace Remove_Top.Features.Organizer
         public static RenameOpResult Fail(string error) => new(false, null, error);
     }
 
+    /// <summary>Resultado de una canción dentro de un movimiento en lote.</summary>
+    public sealed record MoveOutcome(string SourcePath, string? DestPath, string? Error)
+    {
+        public bool Success => DestPath != null;
+    }
+
     /// <summary>
     /// Servicio del Organizador: movimiento de canciones a carpetas destino
     /// (con soporte entre volúmenes), borrado a la Papelera de Windows y
@@ -68,29 +74,7 @@ namespace Remove_Top.Features.Organizer
                     if (File.Exists(destPath))
                         return OrganizerOpResult.Fail("Ya existe una canción con ese nombre en la carpeta destino.");
 
-                    EnsureWritable(sourceFile);
-
-                    bool sameVolume = string.Equals(
-                        Path.GetPathRoot(sourceFile), Path.GetPathRoot(destPath),
-                        StringComparison.OrdinalIgnoreCase);
-
-                    if (sameVolume)
-                    {
-                        try
-                        {
-                            File.Move(sourceFile, destPath);
-                        }
-                        catch (IOException)
-                        {
-                            // Defender/reparse points u otros casos raros: copia+borra.
-                            CopyThenDelete(sourceFile, destPath);
-                        }
-                    }
-                    else
-                    {
-                        CopyThenDelete(sourceFile, destPath);
-                    }
-
+                    MoveCore(sourceFile, destPath);
                     return OrganizerOpResult.Ok;
                 }
                 catch (UnauthorizedAccessException)
@@ -106,6 +90,121 @@ namespace Remove_Top.Features.Organizer
                     App.Log("OrganizerService.Move", $"{sourceFile} -> {destFolder} :: {ex.Message}");
                     return OrganizerOpResult.Fail("No se pudo mover la canción.");
                 }
+            }, ct);
+
+        /// <summary>
+        /// Mueve varias canciones a la MISMA carpeta destino en una sola
+        /// operación (selección múltiple). Valida el lote completo antes de
+        /// tocar el disco y luego ejecuta con hasta 4 movimientos en paralelo:
+        /// en el mismo volumen <c>File.Move</c> es casi instantáneo, y entre
+        /// volúmenes las copias concurrentes aprovechan mejor el disco/USB.
+        /// Devuelve un resultado por canción, en el mismo orden que la entrada.
+        /// </summary>
+        public Task<IReadOnlyList<MoveOutcome>> MoveManyAsync(
+            IReadOnlyList<string> sourceFiles,
+            string destFolder,
+            IProgress<(int Done, int Total)>? progress,
+            CancellationToken ct) =>
+            Task.Run<IReadOnlyList<MoveOutcome>>(async () =>
+            {
+                var outcomes = new MoveOutcome[sourceFiles.Count];
+                if (!Directory.Exists(destFolder))
+                {
+                    for (int i = 0; i < sourceFiles.Count; i++)
+                        outcomes[i] = new MoveOutcome(sourceFiles[i], null, "La carpeta destino ya no existe.");
+                    return outcomes;
+                }
+
+                string destFull = Path.GetFullPath(destFolder);
+                var reservedNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                var toMove = new List<int>();
+
+                // Validación previa (secuencial y barata): existencia, mismo
+                // destino, colisión con archivos ya presentes y nombres
+                // repetidos dentro del propio lote (para que la copia en
+                // paralelo no choque consigo misma).
+                for (int i = 0; i < sourceFiles.Count; i++)
+                {
+                    ct.ThrowIfCancellationRequested();
+                    string source = sourceFiles[i];
+                    try
+                    {
+                        if (!File.Exists(source))
+                        {
+                            outcomes[i] = new MoveOutcome(source, null, "La canción ya no existe en el disco.");
+                            continue;
+                        }
+
+                        string fileName = Path.GetFileName(source);
+                        string destPath = Path.Combine(destFull, fileName);
+
+                        if (string.Equals(Path.GetFullPath(source), Path.GetFullPath(destPath),
+                                StringComparison.OrdinalIgnoreCase))
+                        {
+                            outcomes[i] = new MoveOutcome(source, null, "La canción ya está en esa carpeta.");
+                            continue;
+                        }
+                        if (File.Exists(destPath))
+                        {
+                            outcomes[i] = new MoveOutcome(source, null, "Ya existe una canción con ese nombre en la carpeta destino.");
+                            continue;
+                        }
+                        if (!reservedNames.Add(fileName))
+                        {
+                            outcomes[i] = new MoveOutcome(source, null, "Otra canción del lote tiene el mismo nombre.");
+                            continue;
+                        }
+
+                        toMove.Add(i);
+                    }
+                    catch (Exception ex)
+                    {
+                        App.Log("OrganizerService.MoveMany", $"{source} :: {ex.Message}");
+                        outcomes[i] = new MoveOutcome(source, null, "No se pudo mover la canción.");
+                    }
+                }
+
+                int done = 0;
+                int total = toMove.Count;
+                if (total == 0)
+                    return outcomes;
+                progress?.Report((0, total));
+
+                var options = new ParallelOptions
+                {
+                    MaxDegreeOfParallelism = Math.Clamp(Environment.ProcessorCount, 1, 4),
+                    CancellationToken = ct
+                };
+
+                await Parallel.ForEachAsync(toMove, options, (i, token) =>
+                {
+                    token.ThrowIfCancellationRequested();
+                    string source = sourceFiles[i];
+                    string destPath = Path.Combine(destFull, Path.GetFileName(source));
+                    try
+                    {
+                        MoveCore(source, destPath);
+                        outcomes[i] = new MoveOutcome(source, destPath, null);
+                    }
+                    catch (OperationCanceledException)
+                    {
+                        throw;
+                    }
+                    catch (UnauthorizedAccessException)
+                    {
+                        outcomes[i] = new MoveOutcome(source, null, "Sin permisos para mover la canción.");
+                    }
+                    catch (Exception ex)
+                    {
+                        App.Log("OrganizerService.MoveMany", $"{source} -> {destFolder} :: {ex.Message}");
+                        outcomes[i] = new MoveOutcome(source, null, "No se pudo mover la canción.");
+                    }
+
+                    progress?.Report((Interlocked.Increment(ref done), total));
+                    return ValueTask.CompletedTask;
+                });
+
+                return outcomes;
             }, ct);
 
         /// <summary>
@@ -248,6 +347,36 @@ namespace Remove_Top.Features.Organizer
                     return RenameOpResult.Fail("No se pudo renombrar la canción.");
                 }
             }, ct);
+
+        /// <summary>
+        /// Movimiento físico de un archivo ya validado: mismo volumen usa
+        /// <c>File.Move</c> (renombre, sin copia); entre volúmenes copia+borra.
+        /// </summary>
+        private static void MoveCore(string sourceFile, string destPath)
+        {
+            EnsureWritable(sourceFile);
+
+            bool sameVolume = string.Equals(
+                Path.GetPathRoot(sourceFile), Path.GetPathRoot(destPath),
+                StringComparison.OrdinalIgnoreCase);
+
+            if (sameVolume)
+            {
+                try
+                {
+                    File.Move(sourceFile, destPath);
+                }
+                catch (IOException)
+                {
+                    // Defender/reparse points u otros casos raros: copia+borra.
+                    CopyThenDelete(sourceFile, destPath);
+                }
+            }
+            else
+            {
+                CopyThenDelete(sourceFile, destPath);
+            }
+        }
 
         /// <summary>Quita el atributo de solo lectura si lo tuviera (no lanza si ya es escribible).</summary>
         private static void EnsureWritable(string path)
